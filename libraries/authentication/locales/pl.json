@@ -1,6 +1,7 @@
 {
   "errors": {
     "account_already_exists": "Konto już istnieje",
+    "earlier_account_found": "Pamięć zawiera pliki wcześniejszego konta. Zapisz ponownie obraz pamięci.",
     "empty_password": "Hasło nie może być puste",
     "home_removal_incomplete": "Katalog domowy nie został jeszcze w całości usunięty. Usuń konto ponownie.",
     "invalid_group_name": "Nieprawidłowa nazwa grupy",

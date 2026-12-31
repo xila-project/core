@@ -32,12 +32,14 @@ struct InternalManager {
     users: Table<UserIdentifier, InternalUser>,
     groups: Table<GroupIdentifier, InternalGroup>,
     has_persistent_accounts: bool,
+    is_outdated: bool,
 }
 
 /// In-memory database of users and groups.
 ///
 /// The manager keeps all data in RAM. It does not save or load data. A new manager contains the
-/// user `root` and the group `root`, both with identifier 0.
+/// user `root` and the group `root`, both with identifier 0, and the group `sudo` with
+/// [`SUDO_GROUP_IDENTIFIER`]. These two groups always exist.
 ///
 /// A blocking mutex guards the data: each method runs its lookup or its change in one critical
 /// section and never waits. This lets the virtual file system check group membership from plain
@@ -54,16 +56,17 @@ impl Default for Manager {
 }
 
 impl Manager {
-    /// Create a manager that contains only the root user and the root group.
+    /// Create a manager that contains only the root user and the groups `root` and `sudo`.
     pub fn new() -> Self {
         let mut groups = Table::new();
-        groups.insert(
-            GroupIdentifier::ROOT,
-            InternalGroup {
-                name: "root".to_string(),
-                users: Set::new(),
-            },
-        );
+        for (identifier, name) in [
+            (GroupIdentifier::ROOT, "root"),
+            (SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME),
+        ] {
+            let name = name.to_string();
+            let users = Set::new();
+            groups.insert(identifier, InternalGroup { name, users });
+        }
 
         let mut users = Table::new();
         users.insert(
@@ -80,6 +83,7 @@ impl Manager {
             users,
             groups,
             has_persistent_accounts: false,
+            is_outdated: false,
         })))
     }
 
@@ -93,17 +97,19 @@ impl Manager {
         self.0.lock(|inner| operation(&mut inner.borrow_mut()))
     }
 
-    /// Return the smallest available group identifier, skipping the reserved sudo identifier.
+    /// Return the smallest available group identifier that is not in `reserved`.
     ///
     /// # Errors
     ///
     /// Return [`Error::TooManyGroups`] if the search reaches the identifier 65535. The search never
     /// returns 65535.
-    pub fn get_new_group_identifier(&self) -> Result<GroupIdentifier> {
+    pub fn get_new_group_identifier(&self, reserved: &[UserIdentifier]) -> Result<GroupIdentifier> {
         self.read(|inner| {
             let mut identifier = GroupIdentifier::MINIMUM;
 
-            while identifier == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&identifier) {
+            while inner.groups.contains_key(&identifier)
+                || reserved.contains(&UserIdentifier::new(identifier.as_u16()))
+            {
                 identifier += 1;
 
                 // The maximum identifier is reserved: it is the POSIX "no identifier" value.
@@ -133,7 +139,9 @@ impl Manager {
     /// Return a free user identifier that can also identify a private group, above the largest
     /// identifier in use below the service range (`60000`). It ignores the `sudo` group (`27`),
     /// service identifiers (`60000` to `65000`) and `65535`, and it is not one of the identifiers
-    /// in `reserved`. When no identifier is free below `60000`, return the smallest free one.
+    /// in `reserved`. It also ignores each identifier that a group lists as a member: the record of
+    /// that account can be lost, and a new account must not get its membership. When no identifier
+    /// is free below `60000`, return the smallest free one.
     ///
     /// Limit: when the deleted account had the largest identifier, the next account still gets it.
     ///
@@ -159,8 +167,11 @@ impl Manager {
                     || inner.users.contains_key(&identifier)
                     || reserved.contains(&identifier)
                     || (private_group && {
-                        let group = GroupIdentifier::new(value);
-                        group == SUDO_GROUP_IDENTIFIER || inner.groups.contains_key(&group)
+                        inner.groups.contains_key(&GroupIdentifier::new(value))
+                            || inner
+                                .groups
+                                .values()
+                                .any(|group| group.users.contains(&identifier))
                     })
             };
 
@@ -233,38 +244,92 @@ impl Manager {
         home: &str,
         login_disabled: bool,
     ) -> Result<()> {
-        self.add_user_inner(identifier, name, primary_group, home, login_disabled, None)
+        self.add_user_inner(identifier, name, primary_group, home, login_disabled)
     }
 
-    /// Register a persistent account and, if requested, add it to the fixed sudo group.
+    /// Check that an account and its private group can have `identifier` and `name`.
     ///
-    /// Return [`Error::InvalidGroupIdentifier`] if a required group is absent, or if the primary
-    /// group is the root group and the user is not root: that group can write the system
-    /// directories. Return [`Error::DuplicateUserIdentifier`] if the identifier is reserved for a
-    /// service. See [`Self::add_user`] for the other registration errors.
+    /// Return [`Error::DuplicateUserIdentifier`] or [`Error::DuplicateGroupIdentifier`] if the
+    /// identifier is in use or reserved, and [`Error::DuplicateUserName`] or
+    /// [`Error::DuplicateGroupName`] if the name is in use. Return
+    /// [`Error::InvalidUserIdentifier`] for the identifier 65535 (the POSIX "no identifier" value).
+    pub fn check_new_user(&self, identifier: UserIdentifier, name: &str) -> Result<()> {
+        self.read(|inner| Self::check_account(inner, identifier, name))
+    }
+
+    fn check_account(
+        inner: &InternalManager,
+        identifier: UserIdentifier,
+        name: &str,
+    ) -> Result<()> {
+        if identifier == UserIdentifier::MAXIMUM {
+            return Err(Error::InvalidUserIdentifier);
+        }
+        if identifier.is_service() || inner.users.contains_key(&identifier) {
+            return Err(Error::DuplicateUserIdentifier);
+        }
+        let group = GroupIdentifier::new(identifier.as_u16());
+        if inner.groups.contains_key(&group) {
+            return Err(Error::DuplicateGroupIdentifier);
+        }
+        Self::check_name(inner, identifier, name)
+    }
+
+    /// Check that no other user and no group other than the private group of `identifier` has `name`.
+    fn check_name(inner: &InternalManager, identifier: UserIdentifier, name: &str) -> Result<()> {
+        if inner
+            .users
+            .iter()
+            .any(|(other, user)| *other != identifier && user.name == name)
+        {
+            return Err(Error::DuplicateUserName);
+        }
+        if inner.groups.iter().any(|(group, information)| {
+            group.as_u16() != identifier.as_u16() && information.name == name
+        }) {
+            return Err(Error::DuplicateGroupName);
+        }
+        Ok(())
+    }
+
+    /// Register a persistent account and its private group, which has the same identifier and the
+    /// same name. If requested, add the account to the fixed sudo group.
+    ///
+    /// See [`Self::check_new_user`] for the errors. An error leaves the manager unchanged.
     pub fn register_user(
         &self,
         identifier: UserIdentifier,
         name: &str,
-        primary_group: GroupIdentifier,
         home: &str,
         login_disabled: bool,
         sudo: bool,
     ) -> Result<()> {
-        if identifier.is_service() {
-            return Err(Error::DuplicateUserIdentifier);
-        }
-        if primary_group == GroupIdentifier::ROOT && identifier != UserIdentifier::ROOT {
-            return Err(Error::InvalidGroupIdentifier);
-        }
-        self.add_user_inner(
-            identifier,
-            name,
-            primary_group,
-            home,
-            login_disabled,
-            Some(sudo),
-        )
+        let primary_group = GroupIdentifier::new(identifier.as_u16());
+        // Allocate the records before the critical section, as in `add_user_inner`.
+        let mut records = Some((
+            InternalUser {
+                name: name.to_string(),
+                primary_group,
+                login_disabled,
+                home: home.to_string(),
+            },
+            InternalGroup {
+                name: name.to_string(),
+                users: Set::from_slice(&[identifier]),
+            },
+        ));
+        self.write(|inner| {
+            Self::check_account(inner, identifier, name)?;
+            if sudo && let Some(group) = inner.groups.get_mut(&SUDO_GROUP_IDENTIFIER) {
+                group.users.insert(identifier);
+            }
+            if let Some((user, group)) = records.take() {
+                inner.users.insert(identifier, user);
+                inner.groups.insert(primary_group, group);
+            }
+            inner.has_persistent_accounts = true;
+            Ok(())
+        })
     }
 
     /// Register the user of a packaged service, with a private group of the same
@@ -308,6 +373,17 @@ impl Manager {
         self.read(|inner| inner.has_persistent_accounts)
     }
 
+    /// Note that the storage can hold other accounts than this manager. Only a new manager, which
+    /// loads the storage again, removes this state.
+    pub fn mark_outdated(&self) {
+        self.write(|inner| inner.is_outdated = true);
+    }
+
+    /// Return whether [`Self::mark_outdated`] was called.
+    pub fn is_outdated(&self) -> bool {
+        self.read(|inner| inner.is_outdated)
+    }
+
     fn add_user_inner(
         &self,
         identifier: UserIdentifier,
@@ -315,13 +391,11 @@ impl Manager {
         primary_group: GroupIdentifier,
         home: &str,
         login_disabled: bool,
-        persistent_sudo: Option<bool>,
     ) -> Result<()> {
         // The maximum identifier is reserved: it is the POSIX "no identifier" value.
         if identifier == UserIdentifier::MAXIMUM {
             return Err(Error::InvalidUserIdentifier);
         }
-        let sudo = persistent_sudo.unwrap_or(false);
         // Allocate the record before the critical section. A failed registration leaves
         // it here, so it is also released after the critical section.
         let mut user = Some(InternalUser {
@@ -342,26 +416,15 @@ impl Manager {
             }
 
             // - Check that the primary group exists before any state changes.
-            //   Saved groups are loaded before users, so primary membership may
-            //   already exist. Duplicate user identifiers and names were checked above.
-            let has_sudo_group = inner
-                .groups
-                .get(&SUDO_GROUP_IDENTIFIER)
-                .is_some_and(|group| group.name == SUDO_GROUP_NAME);
-            if (sudo && !has_sudo_group)
-                || (primary_group == SUDO_GROUP_IDENTIFIER && has_sudo_group)
-            {
+            if primary_group == SUDO_GROUP_IDENTIFIER {
                 return Err(Error::InvalidGroupIdentifier);
             }
-            let group = inner
+            inner
                 .groups
                 .get_mut(&primary_group)
-                .ok_or(Error::InvalidGroupIdentifier)?;
-            group.users.insert(identifier);
-            if sudo && let Some(group) = inner.groups.get_mut(&SUDO_GROUP_IDENTIFIER) {
-                group.users.insert(identifier);
-            }
-            inner.has_persistent_accounts |= persistent_sudo.is_some();
+                .ok_or(Error::InvalidGroupIdentifier)?
+                .users
+                .insert(identifier);
 
             Ok(user
                 .take()
@@ -377,23 +440,41 @@ impl Manager {
     ///
     /// # Errors
     ///
-    /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group
-    /// already uses the identifier or the name, or if the identifier is reserved for services.
-    /// Return [`Error::InvalidGroupIdentifier`] if the identifier is 65535 (the POSIX
-    /// "no identifier" value).
+    /// The errors of [`Self::check_new_group`].
     pub fn add_group(
         &self,
         identifier: GroupIdentifier,
         name: &str,
         users: &[UserIdentifier],
     ) -> Result<()> {
+        self.check_new_group(identifier, name)?;
+        self.insert_group(identifier, name, users)
+    }
+
+    /// Check that a group can have `identifier` and `name`.
+    ///
+    /// Return [`Error::DuplicateGroupIdentifier`] or [`Error::DuplicateGroupName`] if a group
+    /// already uses the identifier or the name, or if the identifier is reserved for services.
+    /// Return [`Error::InvalidGroupIdentifier`] if the identifier is 65535 (the POSIX
+    /// "no identifier" value).
+    pub fn check_new_group(&self, identifier: GroupIdentifier, name: &str) -> Result<()> {
         if identifier == GroupIdentifier::MAXIMUM {
             return Err(Error::InvalidGroupIdentifier);
         }
         if identifier.is_service() {
             return Err(Error::DuplicateGroupIdentifier);
         }
-        self.insert_group(identifier, name, users)
+        self.read(|inner| Self::check_group(inner, identifier, name))
+    }
+
+    fn check_group(inner: &InternalManager, identifier: GroupIdentifier, name: &str) -> Result<()> {
+        if inner.groups.contains_key(&identifier) {
+            return Err(Error::DuplicateGroupIdentifier);
+        }
+        if inner.groups.values().any(|group| group.name == name) {
+            return Err(Error::DuplicateGroupName);
+        }
+        Ok(())
     }
 
     fn insert_group(
@@ -407,23 +488,13 @@ impl Manager {
             name: name.to_string(),
             users: Set::from_slice(users),
         });
-        let replaced = self.write(|inner| {
-            // - Check if group identifier is unique
-            if inner.groups.contains_key(&identifier) {
-                return Err(Error::DuplicateGroupIdentifier);
+        self.write(|inner| {
+            Self::check_group(inner, identifier, name)?;
+            if let Some(group) = group.take() {
+                inner.groups.insert(identifier, group);
             }
-
-            // - Check if group name is unique
-            if inner.groups.values().any(|group| group.name == name) {
-                return Err(Error::DuplicateGroupName);
-            }
-
-            Ok(group
-                .take()
-                .and_then(|group| inner.groups.insert(identifier, group)))
-        })?;
-        drop(replaced);
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Return `true` if `identifier` is the root user.
@@ -433,15 +504,7 @@ impl Manager {
 
     /// Return `true` if the user is root or a member of the group `sudo`.
     pub fn is_administrator(&self, identifier: UserIdentifier) -> bool {
-        Self::is_root(identifier)
-            || self.read(|inner| {
-                inner
-                    .groups
-                    .get(&SUDO_GROUP_IDENTIFIER)
-                    .is_some_and(|group| {
-                        group.name == SUDO_GROUP_NAME && group.users.contains(&identifier)
-                    })
-            })
+        Self::is_root(identifier) || self.is_in_group(identifier, SUDO_GROUP_IDENTIFIER)
     }
 
     /// Return `true` if the user is a member of the group. Return `false` if the group does not
@@ -669,29 +732,38 @@ impl Manager {
         self.read(|inner| inner.users.values().any(|user| user.home == home))
     }
 
-    /// Change a user's name. The recorded home is kept unchanged.
+    /// Change a user's name, and the name of its private group. The recorded home is kept unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Return [`Error::DuplicateUserName`] or [`Error::DuplicateGroupName`] if the name is in use,
+    /// and [`Error::InvalidUserIdentifier`] if the user does not exist.
     pub fn rename_user(&self, identifier: UserIdentifier, name: &str) -> Result<()> {
-        // Allocate the new name before the critical section. The swap leaves the old
-        // name here, so its memory is released after the critical section.
-        let mut new_name = name.to_string();
+        // Allocate the new names before the critical section. The swaps leave the old
+        // names here, so their memory is released after the critical section.
+        let mut user_name = name.to_string();
+        let mut group_name = name.to_string();
         self.write(|inner| {
-            if inner
+            Self::check_name(inner, identifier, name)?;
+            let user = inner
                 .users
-                .iter()
-                .any(|(other, user)| *other != identifier && user.name == name)
+                .get_mut(&identifier)
+                .ok_or(Error::InvalidUserIdentifier)?;
+            let group = GroupIdentifier::new(identifier.as_u16());
+            if user.primary_group == group
+                && let Some(group) = inner.groups.get_mut(&group)
+                && group.name == user.name
             {
-                return Err(Error::DuplicateUserName);
+                core::mem::swap(&mut group.name, &mut group_name);
             }
-            core::mem::swap(
-                &mut inner
-                    .users
-                    .get_mut(&identifier)
-                    .ok_or(Error::InvalidUserIdentifier)?
-                    .name,
-                &mut new_name,
-            );
+            core::mem::swap(&mut user.name, &mut user_name);
             Ok(())
         })
+    }
+
+    /// Check that [`Self::rename_user`] can give `name` to the user.
+    pub fn check_new_name(&self, identifier: UserIdentifier, name: &str) -> Result<()> {
+        self.read(|inner| Self::check_name(inner, identifier, name))
     }
 }
 

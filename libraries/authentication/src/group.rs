@@ -7,27 +7,24 @@
 // - User group membership tracking
 // - File-based persistent storage of group data
 //
-// All group data is stored as JSON files in the `/System/Groups/` directory,
-// with each group having their own file named after their group name.
+// A shared group has one JSON record in `/system/accounts/groups/`, in a file
+// named after the group. The private group of an account and the `sudo` group
+// have no record: the account record holds them.
 
 use alloc::{
     borrow::ToOwned,
     string::{String, ToString},
-    vec,
     vec::Vec,
 };
-use file_system::{AccessFlags, Path, PathOwned};
+use file_system::{Path, PathOwned};
 use miniserde::{Deserialize, Serialize};
 use shared::future::{SingleCopy, single_copy};
-use users::{
-    GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
-use virtual_file_system::{Directory, File, hierarchy::ignore_already_exists_error};
+use users::{GroupIdentifier, GroupIdentifierInner, UserIdentifier, UserIdentifierInner};
+use virtual_file_system::{Directory, SaveMode, hierarchy::ignore_already_exists_error};
 
 use crate::{
-    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, create_record, read_record,
-    remove_created_entry,
+    Context, Error, GROUP_FOLDER_PATH, Result, lock_accounts, parse_record, read_record,
+    save_record, user::reserved_identifiers,
 };
 
 /// Represents a user group with associated metadata and member list.
@@ -43,8 +40,6 @@ pub struct Group {
     name: String,
     /// List of user identifiers that belong to this group
     users: Vec<UserIdentifierInner>,
-    /// Set only for a group created as part of account creation.
-    private: Option<bool>,
 }
 
 impl Group {
@@ -68,16 +63,7 @@ impl Group {
             identifier,
             name,
             users,
-            private: None,
         }
-    }
-
-    /// Creates the private group of an account.
-    #[cfg(feature = "offline_records")]
-    pub(crate) fn new_private(identifier: GroupIdentifierInner, name: String) -> Self {
-        let mut group = Self::new(identifier, name, Vec::new());
-        group.private = Some(true);
-        group
     }
 
     /// Returns the group's unique identifier.
@@ -96,12 +82,6 @@ impl Group {
     /// A string slice containing the group name.
     pub fn get_name(&self) -> &str {
         &self.name
-    }
-
-    /// Return whether account creation created this group.
-    #[cfg(feature = "user_management")]
-    pub(crate) fn is_private(&self) -> bool {
-        self.private == Some(true)
     }
 
     /// Return the member list stored in the record.
@@ -180,159 +160,70 @@ async fn read_group_file_body(
     buffer: &mut Vec<u8>,
     file: &str,
 ) -> Result<Group> {
-    let group_file_path = get_group_file_path(file)?;
-
-    let virtual_file_system = context.virtual_file_system;
-    let task = context.task;
-
-    let mut group_file = File::open(
-        virtual_file_system,
-        task,
-        group_file_path,
-        AccessFlags::Read.into(),
-    )
-    .await?;
-
-    let read = read_record(&mut group_file, buffer).await;
-    let close = group_file.close(virtual_file_system).await;
-    read?;
-    close?;
-
+    read_record(context, &get_group_file_path(file)?, buffer).await?;
     parse_group_record(buffer)
 }
 
 /// Parses a group record read from a group file.
 pub(crate) fn parse_group_record(buffer: &[u8]) -> Result<Group> {
-    let text = core::str::from_utf8(buffer).map_err(|_| Error::InvalidRecord)?;
-
-    if !shared::json::has_supported_nesting(text) {
-        return Err(Error::InvalidRecord);
-    }
-    let group: Group = miniserde::json::from_str(text).map_err(|_| Error::InvalidRecord)?;
+    let group: Group = parse_record(buffer)?;
     if !crate::is_record_name(group.get_name()) {
         return Err(Error::InvalidRecord);
     }
     Ok(group)
 }
 
+/// Save the record of `group`.
+pub(crate) async fn save_group(context: &Context<'_>, group: &Group, mode: SaveMode) -> Result<()> {
+    let path = get_group_file_path(group.get_name())?;
+    let contents = miniserde::json::to_string(group);
+    save_record(context, &path, contents.as_bytes(), mode).await?;
+    Ok(())
+}
+
 /// Creates a new group with the specified parameters.
 ///
-/// This function creates a new group in the system by:
-/// 1. Generating a new group identifier (if not provided)
-/// 2. Creating the group record
-/// 3. Adding the group to the Users manager
-///
-/// The group is created with an empty user list initially.
-///
-/// # Arguments
-///
-/// * `Virtual_file_system` - Reference to the virtual file system
-/// * `Group_name` - Name for the new group
-/// * `Group_identifier` - Optional specific group identifier (auto-generated if None)
-///
-/// # Returns
-///
-/// Returns `Ok(GroupIdentifier)` with the new group's identifier,
-/// or an appropriate error if creation fails.
+/// The group has no member. Without `group_identifier`, the function selects a
+/// free identifier.
 ///
 /// # Errors
 ///
-/// This function can fail for various reasons including:
-/// - Group identifier generation or assignment failures
-/// - File system operations (directory creation, file writing)
-/// - Users manager operations (adding group)
+/// - `InvalidGroupName` - The name cannot name a record
+/// - `Users` - The name or the identifier is in use or reserved, or no
+///   identifier is free. The identifier of an account that is not registered is
+///   reserved for its private group.
+/// - `FileSystem` - The record cannot be saved
 pub async fn create_group(
     context: &Context<'_>,
     group_name: &str,
     group_identifier: Option<GroupIdentifier>,
 ) -> Result<GroupIdentifier> {
-    let _mutation = ACCOUNT_MUTATIONS.lock().await;
-    create_group_locked(context, group_name, group_identifier, false)
-        .await
-        .map(|(identifier, _)| identifier)
+    let _mutation = lock_accounts(context).await?;
+    create_group_locked(context, group_name, group_identifier).await
 }
 
+/// Create a group while the caller holds the account mutation lock.
 pub(crate) async fn create_group_locked(
     context: &Context<'_>,
     group_name: &str,
     group_identifier: Option<GroupIdentifier>,
-    private: bool,
-) -> Result<(GroupIdentifier, PathOwned)> {
-    let group_file_path = get_group_file_path(group_name)?;
-    let virtual_file_system = context.virtual_file_system;
+) -> Result<GroupIdentifier> {
     let users_manager = context.users_manager;
-
-    // - New group identifier if not provided.
-    let group_identifier = if let Some(group_identifier) = group_identifier {
-        group_identifier
-    } else {
-        users_manager.get_new_group_identifier()?
+    get_group_file_path(group_name)?;
+    let reserved = reserved_identifiers(context).await?;
+    let identifier = match group_identifier {
+        Some(identifier) => identifier,
+        None => users_manager.get_new_group_identifier(&reserved)?,
     };
-
-    if (group_name == SUDO_GROUP_NAME) != (group_identifier == SUDO_GROUP_IDENTIFIER) {
-        return Err(Error::Users(users::Error::InvalidGroupIdentifier));
-    }
-
-    if users_manager.exists_group(group_identifier)? {
+    users_manager.check_new_group(identifier, group_name)?;
+    if reserved.contains(&UserIdentifier::new(identifier.as_u16())) {
         return Err(Error::Users(users::Error::DuplicateGroupIdentifier));
     }
-    if users_manager.get_group_identifier(group_name).is_ok() {
-        return Err(Error::Users(users::Error::DuplicateGroupName));
-    }
-
-    let mut group = Group::new(group_identifier.as_u16(), group_name.to_string(), vec![]);
-    group.private = private.then_some(true);
-
-    let task = context.task;
-
+    let group = Group::new(identifier.as_u16(), group_name.to_string(), Vec::new());
     ignore_already_exists_error(
-        Directory::create(virtual_file_system, task, GROUP_FOLDER_PATH).await,
+        Directory::create(context.virtual_file_system, context.task, GROUP_FOLDER_PATH).await,
     )?;
-
-    let group_json = miniserde::json::to_string(&group);
-
-    create_record(context, &group_file_path, group_json.as_bytes()).await?;
-
-    if let Err(error) = users_manager.add_group(group_identifier, group_name, &[]) {
-        remove_created_entry(context, &group_file_path).await;
-        return Err(Error::Users(error));
-    }
-
-    Ok((group_identifier, group_file_path))
-}
-
-/// Reuse a group published by an interrupted account creation.
-pub(crate) async fn recover_private_group(
-    context: &Context<'_>,
-    name: &str,
-    requested_user: Option<UserIdentifier>,
-) -> Result<Option<GroupIdentifier>> {
-    let group = match read_group_file(context, &mut Vec::new(), name).await {
-        Ok(group) => group,
-        Err(Error::FileSystem(io_error::Kind::NotFound)) => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    let identifier = group.get_identifier();
-    let user = UserIdentifier::new(identifier.as_u16());
-    let manager = context.users_manager;
-    if group.private != Some(true)
-        || group.get_name() != name
-        || !group.get_users().is_empty()
-        || matches!(
-            identifier,
-            GroupIdentifier::ROOT | SUDO_GROUP_IDENTIFIER | GroupIdentifier::MAXIMUM
-        )
-        || requested_user.is_some_and(|requested| requested != user)
-        || manager.exists_user(user)?
-    {
-        return Err(Error::Users(users::Error::DuplicateGroupName));
-    }
-
-    match manager.get_group_identifier(name) {
-        Ok(registered)
-            if registered == identifier && manager.get_group_users(identifier)?.is_empty() => {}
-        Ok(_) => return Err(Error::Users(users::Error::DuplicateGroupName)),
-        Err(_) => manager.add_group(identifier, name, &[])?,
-    }
-    Ok(Some(identifier))
+    save_group(context, &group, SaveMode::CreateNew).await?;
+    users_manager.add_group(identifier, group_name, &[])?;
+    Ok(identifier)
 }

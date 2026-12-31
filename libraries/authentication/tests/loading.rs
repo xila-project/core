@@ -1,23 +1,25 @@
 #![cfg(target_os = "linux")]
-//! Booting loads only real account records and logs only genuine failures.
+//! The start loads only correct records and logs only real failures.
 use core::assert_matches;
 use core::task::{Context as PollContext, Poll};
 
-use authentication::{Context, Error, MAXIMUM_ACCOUNT_RECORD_SIZE};
-use file_system::{DirectBaseOperations, DirectCharacterDevice, Kind, MountOperations, Size};
-use log::LoggerTrait;
-use std::fmt;
-use std::sync::Mutex;
-use users::{
-    GroupIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
+use authentication::{
+    Context, Error, MAXIMUM_ACCOUNT_RECORD_SIZE,
+    group::create_group,
+    user::{
+        authenticate_user, change_user_password, create_first_user, create_user, set_first_password,
+    },
 };
-use virtual_file_system::{Directory, File, ItemStatic};
+use file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Size};
+use log::LoggerTrait;
+use std::{fmt, sync::Mutex};
+use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
+use virtual_file_system::{Directory, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
 #[path = "support/mod.rs"]
 mod support;
-use support::{mount, random_password, reload};
+use support::{disk, random_password, read, record, record_path, reload, remove, write};
 
 /// Collects every message written through the global logger.
 struct Capture(Mutex<Vec<String>>);
@@ -34,29 +36,18 @@ impl LoggerTrait for Capture {
 
 static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
 
-fn clear_messages() {
+/// The accounts and the messages of a new start.
+async fn restart(context: &Context<'static>) -> (Context<'static>, Vec<String>) {
     CAPTURE.0.lock().unwrap().clear();
-}
-
-fn messages() -> Vec<String> {
-    CAPTURE.0.lock().unwrap().clone()
-}
-
-async fn fixture() -> Context<'static> {
-    let file_system = little_fs::FileSystem::new_format(
-        file_system::MemoryDevice::<512>::new_static(512 * 1024),
-        little_fs::Options::new(256),
+    let users_manager = reload(context).await;
+    let messages = CAPTURE.0.lock().unwrap().clone();
+    (
+        Context {
+            users_manager,
+            ..*context
+        },
+        messages,
     )
-    .unwrap();
-    mount(file_system, &testing_support::RandomDevice, true).await
-}
-
-async fn entries(context: &Context<'_>, path: &str) -> Vec<(String, Kind)> {
-    Directory::open(context.virtual_file_system, context.task, path)
-        .await
-        .unwrap()
-        .map(|entry| (entry.name, entry.kind))
-        .collect()
 }
 
 #[derive(Default)]
@@ -87,12 +78,14 @@ impl DirectCharacterDevice for RecordSource {}
 
 #[task::test]
 async fn record_readers_stop_at_one_byte_over_the_limit() {
-    let context = fixture().await;
+    let (_, context) = disk().await;
+    let identifier = UserIdentifier::new(1000);
+    context
+        .users_manager
+        .register_user(identifier, "oversize", "/users/oversize", false, false)
+        .unwrap();
     let source = Box::leak(Box::new(RecordSource::default()));
-    for path in [
-        "/system/accounts/users/oversize",
-        "/system/accounts/groups/oversize",
-    ] {
+    for path in [&record_path(identifier), "/system/accounts/groups/oversize"] {
         context
             .virtual_file_system
             .mount_static(context.task, &path, ItemStatic::CharacterDevice(source))
@@ -117,594 +110,219 @@ async fn record_readers_stop_at_one_byte_over_the_limit() {
 }
 
 #[task::test]
-async fn boot_skips_an_oversize_group_and_accounts_that_cannot_load() {
+async fn a_correct_storage_loads_without_a_message_or_a_write() {
     log::initialize(&CAPTURE).unwrap();
-    let context = fixture().await;
-    let virtual_file_system = context.virtual_file_system;
-    let task = context.task;
-    let group_path = "/system/accounts/groups/extra";
-    let user_path = "/system/accounts/users/bad";
-
-    let mut full = br#"{"identifier":1000,"name":"people","users":[1001]}"#.to_vec();
-    full.resize(MAXIMUM_ACCOUNT_RECORD_SIZE, b' ');
-    File::write_to_path(
-        virtual_file_system,
-        task,
-        "/system/accounts/groups/people",
-        &full,
-    )
-    .await
-    .unwrap();
-    let mut oversized = br#"{"identifier":1002,"name":"extra","users":[]}"#.to_vec();
-    oversized.resize(MAXIMUM_ACCOUNT_RECORD_SIZE + 1, b' ');
-    File::write_to_path(virtual_file_system, task, group_path, &oversized)
-        .await
-        .unwrap();
-    let bad_user = br#"{"identifier":1003,"name":"bad","primary_group":1000,"hash":"","salt":"","unknown":[[]]}"#;
-    File::write_to_path(virtual_file_system, task, user_path, bad_user)
-        .await
-        .unwrap();
-    // Read before `good`: only root is a member of the root group.
-    File::write_to_path(
-        virtual_file_system,
-        task,
-        "/system/accounts/users/eve",
-        br#"{"identifier":1004,"name":"eve","primary_group":0,"hash":"","salt":""}"#,
-    )
-    .await
-    .unwrap();
-    let good_user =
-        br#"{"identifier":1001,"name":"good","primary_group":1000,"hash":"","salt":""}"#;
-    File::write_to_path(
-        virtual_file_system,
-        task,
-        "/system/accounts/users/good",
-        good_user,
-    )
-    .await
-    .unwrap();
-
-    clear_messages();
-    let loaded = reload(&context).await;
-    assert_eq!(
-        loaded.get_group_identifier("people").unwrap(),
-        GroupIdentifier::new(1000)
-    );
-    assert_eq!(
-        loaded
-            .get_user_name(users::UserIdentifier::new(1001))
-            .unwrap(),
-        "good"
-    );
-    assert_matches!(
-        loaded.get_group_identifier("extra"),
-        Err(users::Error::InvalidGroupIdentifier)
-    );
-    assert_matches!(
-        loaded.get_user_name(users::UserIdentifier::new(1003)),
-        Err(users::Error::InvalidUserIdentifier)
-    );
-    assert!(!loaded.is_in_group(users::UserIdentifier::new(1004), GroupIdentifier::ROOT));
-    assert!(
-        !loaded
-            .exists_user(users::UserIdentifier::new(1004))
-            .unwrap()
-    );
-    let logs = messages();
-    assert!(
-        logs.iter()
-            .any(|message| message.contains("Skipped a group record")),
-        "{logs:?}"
-    );
-    assert!(
-        logs.iter()
-            .any(|message| message.contains("Skipped an account record")),
-        "{logs:?}"
-    );
-    assert!(
-        logs.iter()
-            .any(|message| message.contains("account record with an invalid group")),
-        "{logs:?}"
-    );
-
-    let mut retained = Vec::new();
-    File::read_from_path(virtual_file_system, task, group_path, &mut retained)
-        .await
-        .unwrap();
-    assert_eq!(retained, oversized);
-    File::read_from_path(virtual_file_system, task, user_path, &mut retained)
-        .await
-        .unwrap();
-    assert_eq!(retained, bad_user);
-}
-
-#[task::test]
-async fn loading_skips_special_entries_and_logs_only_real_failures() {
-    log::initialize(&CAPTURE).unwrap();
-    let context = fixture().await;
-    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
-        .await
-        .unwrap();
+    let (device, context) = disk().await;
     let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, None)
+    let alice = create_first_user(&context, "alice", &password)
         .await
         .unwrap();
-
-    // The directory iterator reports the directory itself and its parent.
-    let users = entries(&context, "/system/accounts/users").await;
-    assert!(users.contains(&(".".into(), Kind::Directory)), "{users:?}");
-    assert!(users.contains(&("..".into(), Kind::Directory)), "{users:?}");
-
-    // A clean disk loads without a single skipped record.
-    clear_messages();
-    let users_manager = reload(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
-    assert_eq!(
-        users_manager
-            .get_group_name(GroupIdentifier::new(1000))
-            .unwrap(),
-        "people"
-    );
-    let skipped: Vec<_> = messages()
-        .into_iter()
-        .filter(|message| message.contains("Skipped an account record"))
-        .collect();
-    assert!(skipped.is_empty(), "{skipped:?}");
-
-    // A stray directory is not a record and is ignored silently.
-    virtual_file_system::Directory::create(
-        context.virtual_file_system,
-        context.task,
+    // An older version wrote a record of `sudo`.
+    let sudo = r#"{"identifier":27,"name":"sudo","users":[]}"#;
+    write(&context, "/system/accounts/groups/sudo", sudo).await;
+    let mut people = r#"{"identifier":2000,"name":"people","users":[1]}"#.to_string();
+    people.extend(core::iter::repeat_n(
+        ' ',
+        MAXIMUM_ACCOUNT_RECORD_SIZE - people.len(),
+    ));
+    write(&context, "/system/accounts/groups/people", people).await;
+    // A directory is not a record.
+    for path in [
         "/system/accounts/users/stray",
-    )
-    .await
-    .unwrap();
-    clear_messages();
-    reload(&context).await;
-    let skipped: Vec<_> = messages()
-        .into_iter()
-        .filter(|message| message.contains("Skipped"))
-        .collect();
-    assert!(skipped.is_empty(), "{skipped:?}");
-
-    // Records that genuinely fail to load are still reported, once each.
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/broken",
-        b"not json",
-    )
-    .await
-    .unwrap();
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/groups/broken",
-        b"not json",
-    )
-    .await
-    .unwrap();
-    // A record damaged into invalid UTF-8 is skipped too, not a panic.
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/groups/garbled",
-        b"\xff\xfe",
-    )
-    .await
-    .unwrap();
-    clear_messages();
-    let users_manager = reload(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
-    let skipped: Vec<_> = messages()
-        .into_iter()
-        .filter(|message| message.contains("Skipped"))
-        .collect();
-    assert_eq!(skipped.len(), 3, "{skipped:?}");
-    assert!(
-        skipped
-            .iter()
-            .any(|message| message.contains("Skipped a group record")),
-        "{skipped:?}"
-    );
-    assert!(
-        skipped
-            .iter()
-            .any(|message| message.contains("Skipped an account record")),
-        "{skipped:?}"
-    );
-
-    // The duplicate has a working password from the first account. It must
-    // never authenticate as that account, and the later account must load.
-    let mut duplicate = Vec::new();
-    File::read_from_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/alice",
-        &mut duplicate,
-    )
-    .await
-    .unwrap();
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/bob",
-        &duplicate,
-    )
-    .await
-    .unwrap();
-    let carol = authentication::user::create_user(&context, "carol", &password, None)
-        .await
-        .unwrap();
-    clear_messages();
-    let users_manager = reload(&context).await;
-    let boot = Context {
-        users_manager,
-        ..context
-    };
-    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alice");
-    assert_eq!(users_manager.get_user_name(carol).unwrap(), "carol");
-    assert_matches!(
-        users_manager.get_user_identifier("bob"),
-        Err(users::Error::InvalidUserIdentifier)
-    );
-    assert_eq!(
-        authentication::user::authenticate_user(&boot, "alice", &password)
-            .await
-            .unwrap(),
-        alice
-    );
-    assert_matches!(
-        authentication::user::authenticate_user(&boot, "bob", &password).await,
-        Err(authentication::Error::Users(_))
-    );
-    let unset = authentication::user::User::new(
-        alice.as_u16(),
-        "bob".into(),
-        1000,
-        "/users/bob".into(),
-        String::new(),
-        String::new(),
-    );
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/bob",
-        miniserde::json::to_string(&unset).as_bytes(),
-    )
-    .await
-    .unwrap();
-    assert_matches!(
-        authentication::user::set_first_password(&boot, "bob", "new password").await,
-        Err(authentication::Error::Users(_))
-    );
-    let conflicts: Vec<_> = messages()
-        .into_iter()
-        .filter(|message| message.contains("duplicate user identifier"))
-        .collect();
-    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
-    assert!(conflicts[0].contains(&alice.as_u16().to_string()));
-
-    // A record cannot attach credentials to the built-in root identity.
-    let root = authentication::user::User::new(
-        1500,
-        "root".into(),
-        1000,
-        "/users/root-record".into(),
-        String::new(),
-        String::new(),
-    );
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/root",
-        miniserde::json::to_string(&root).as_bytes(),
-    )
-    .await
-    .unwrap();
-    clear_messages();
-    let root_boot = Context {
-        users_manager: reload(&context).await,
-        ..context
-    };
-    let root_messages = messages();
-    assert!(
-        root_messages
-            .iter()
-            .any(|message| message.contains("duplicate user name for identifier 1500")),
-        "{root_messages:?}"
-    );
-    assert!(
-        root_messages
-            .iter()
-            .all(|message| !message.contains("root")),
-        "{root_messages:?}"
-    );
-    assert_eq!(
-        root_boot
-            .users_manager
-            .get_user_name(users::UserIdentifier::ROOT)
-            .unwrap(),
-        "root"
-    );
-    assert_matches!(
-        root_boot
-            .users_manager
-            .get_user_name(users::UserIdentifier::new(1500)),
-        Err(users::Error::InvalidUserIdentifier)
-    );
-    assert_matches!(
-        authentication::user::set_first_password(&root_boot, "root", "new password").await,
-        Err(authentication::Error::Users(_))
-    );
-}
-
-#[task::test]
-async fn root_record_cannot_authenticate_or_change_password() {
-    log::initialize(&CAPTURE).unwrap();
-    let context = fixture().await;
-    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
-        .await
-        .unwrap();
-    let password = random_password(&context).await;
-    authentication::user::create_user(&context, "alice", &password, None)
-        .await
-        .unwrap();
-    let mut buffer = Vec::new();
-    let alice_record = authentication::user::read_user_file(&context, &mut buffer, "alice")
-        .await
-        .unwrap();
-    let root = authentication::user::User::new(
-        0,
-        "root".into(),
-        0,
-        users::ROOT_HOME.into(),
-        alice_record.get_hash().into(),
-        alice_record.get_salt().into(),
-    );
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/root",
-        miniserde::json::to_string(&root).as_bytes(),
-    )
-    .await
-    .unwrap();
-
-    clear_messages();
-    let boot = Context {
-        users_manager: reload(&context).await,
-        ..context
-    };
-    let log_messages = messages();
-    assert!(
-        log_messages
-            .iter()
-            .any(|message| message.contains("identifier 0")),
-        "{log_messages:?}"
-    );
-    assert!(
-        log_messages.iter().all(|message| !message.contains("root")),
-        "{log_messages:?}"
-    );
-    for result in [
-        authentication::user::authenticate_user(&boot, "root", &password)
-            .await
-            .map(|_| ()),
-        authentication::user::set_first_password(&boot, "root", "replacement")
-            .await
-            .map(|_| ()),
-        authentication::user::change_user_password(&boot, "root", "replacement")
-            .await
-            .map(|_| ()),
+        "/system/accounts/groups/stray",
     ] {
-        assert_matches!(result, Err(authentication::Error::Users(_)));
+        Directory::create(context.virtual_file_system, context.task, path)
+            .await
+            .unwrap();
+    }
+
+    // The first read after a change can store a new access time.
+    reload(&context).await;
+    let image = device.image();
+    let (boot, messages) = restart(&context).await;
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(device.image() == image);
+    let manager = boot.users_manager;
+    assert_eq!(manager.get_user_identifier("alice"), Ok(alice));
+    for group in [SUDO_GROUP_IDENTIFIER, GroupIdentifier::new(2000)] {
+        assert_eq!(manager.get_group_users(group), Ok(vec![alice]));
     }
 }
 
 #[task::test]
-async fn boot_skips_group_records_that_cannot_be_registered() {
+async fn the_start_skips_and_keeps_each_record_that_it_cannot_load() {
     log::initialize(&CAPTURE).unwrap();
-    let context = fixture().await;
-    authentication::group::create_group(&context, SUDO_GROUP_NAME, Some(SUDO_GROUP_IDENTIFIER))
-        .await
-        .unwrap();
+    let (_, context) = disk().await;
     let password = random_password(&context).await;
-    let alice = authentication::user::create_first_user(&context, "alice", &password)
+    let alice = create_first_user(&context, "alice", &password)
         .await
         .unwrap();
-    let bob = authentication::user::create_user(&context, "bob", &password, None)
-        .await
-        .unwrap();
-
-    // The primary group of `carol` is the identifier of a record that is skipped.
+    let original = read(&context, &record_path(alice)).await;
+    let oversize = " ".repeat(MAXIMUM_ACCOUNT_RECORD_SIZE + 1);
     let service = GroupIdentifier::NETWORK_CLIENTS.as_u16();
-    let carol = format!(
-        r#"{{"identifier":1500,"name":"carol","primary_group":{service},"hash":"","salt":""}}"#
-    );
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/users/carol",
-        carol.as_bytes(),
-    )
-    .await
-    .unwrap();
+    let group = |identifier: u16, name: &str| {
+        format!(r#"{{"identifier":{identifier},"name":"{name}","users":[]}}"#)
+    };
+    let unknown = "Skipped a group record that cannot be loaded";
+    let copy = "Skipped a group record with another name than its file";
+    let old = "Skipped an account record of an older version";
 
-    // Records are read in the order of their file names. A record is named after its
-    // file, except in the copies.
-    for (count, (file, identifier, name)) in [
-        ("root", 0, "root"),
-        ("service", service, "service"),
-        ("admins", SUDO_GROUP_IDENTIFIER.as_u16(), "admins"),
-        ("other", bob.as_u16(), "other"),
-        ("a-copy", SUDO_GROUP_IDENTIFIER.as_u16(), SUDO_GROUP_NAME),
-        ("zz-copy", 2000, "bob"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let record = format!(r#"{{"identifier":{identifier},"name":"{name}","users":[]}}"#);
-        File::write_to_path(
-            context.virtual_file_system,
-            context.task,
-            format!("/system/accounts/groups/{file}").as_str(),
-            record.as_bytes(),
-        )
+    for (path, contents, message) in [
+        ("users/1500.json", "not json".into(), "account record 1500"),
+        ("users/1501.json", oversize.clone(), "account record 1501"),
+        // A copy of an account keeps the identifier of the original.
+        ("users/1502.json", original.clone(), "account record 1502"),
+        (
+            "users/1503.json",
+            record(1503, "alice"),
+            "account record 1503",
+        ),
+        (
+            "users/1504.json",
+            record(1504, "root"),
+            "account record 1504",
+        ),
+        (
+            "users/1505.json",
+            record(1505, "sudo"),
+            "account record 1505",
+        ),
+        ("users/0.json", record(0, "zero"), "account record 0"),
+        ("users/27.json", record(27, "admin"), "account record 27"),
+        (
+            "users/1506.json",
+            record(1506, "nested").replace("null", "null,\"unknown\":[[]]"),
+            "account record 1506",
+        ),
+        (
+            "users/1507.json",
+            record(1507, "future").replace("\"version\":2", "\"version\":3"),
+            "account record 1507",
+        ),
+        ("users/alice copy", original.clone(), old),
+        ("users/damaged", "{".into(), old),
+        ("groups/oversize", oversize.clone(), unknown),
+        ("groups/broken", "not json".into(), unknown),
+        (
+            "groups/zero",
+            group(0, "zero"),
+            "group record of identifier 0",
+        ),
+        (
+            "groups/admins",
+            group(27, "admins"),
+            "group record of identifier 27",
+        ),
+        (
+            "groups/other",
+            group(alice.as_u16(), "other"),
+            "group record of identifier 1",
+        ),
+        (
+            "groups/service",
+            group(service, "service"),
+            "Skipped the group record",
+        ),
+        ("groups/a-copy", group(27, "sudo"), copy),
+        ("groups/copy", group(2000, "people"), copy),
+    ] {
+        let path = format!("/system/accounts/{path}");
+        write(&context, &path, &contents).await;
+        let (boot, messages) = restart(&context).await;
+        assert_eq!(messages.len(), 1, "{path}: {messages:?}");
+        assert!(messages[0].contains(message), "{path}: {messages:?}");
+        // A name can be personal data.
+        assert!(!messages[0].contains("alice"), "{messages:?}");
+        assert_eq!(read(&context, &path).await, contents, "{path}");
+
+        let manager = boot.users_manager;
+        assert_eq!(manager.get_user_name(UserIdentifier::ROOT).unwrap(), "root");
+        assert_eq!(manager.get_user_identifier("alice"), Ok(alice), "{path}");
+        assert_eq!(
+            manager.get_group_users(SUDO_GROUP_IDENTIFIER),
+            Ok(vec![alice])
+        );
+        #[cfg(feature = "user_management")]
+        assert_eq!(manager.get_groups().len(), 3, "{path}");
+        assert_eq!(
+            authenticate_user(&boot, "alice", &password).await.unwrap(),
+            alice,
+            "{path}"
+        );
+        remove(&context, &path).await;
+    }
+
+    // Invalid UTF-8 is not a panic.
+    write(&context, "/system/accounts/groups/garbled", b"\xff\xfe").await;
+    let (_, messages) = restart(&context).await;
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].contains(unknown));
+}
+
+#[task::test]
+async fn a_record_of_root_gives_no_login() {
+    let (_, context) = disk().await;
+    let password = random_password(&context).await;
+    let alice = create_user(&context, "alice", &password, None)
         .await
         .unwrap();
+    let root = read(&context, &record_path(alice))
+        .await
+        .replace("alice", "root")
+        .replace(r#""identifier":1,"#, r#""identifier":0,"#);
+    write(&context, &record_path(UserIdentifier::ROOT), root).await;
 
-        clear_messages();
+    let boot = Context {
+        users_manager: reload(&context).await,
+        ..context
+    };
+    for result in [
+        authenticate_user(&boot, "root", &password)
+            .await
+            .map(|_| ()),
+        set_first_password(&boot, "root", &password)
+            .await
+            .map(|_| ()),
+        change_user_password(&boot, "root", &password).await,
+    ] {
+        assert_matches!(result, Err(Error::Users(_)));
+    }
+}
+
+/// The record alone, or the home alone, shows that the identifier is in use.
+#[task::test]
+async fn no_account_and_no_group_gets_the_identifier_of_a_skipped_account() {
+    for lost_record in [false, true] {
+        let (_, context) = disk().await;
+        let password = random_password(&context).await;
+        let alice = create_user(&context, "alice", &password, None)
+            .await
+            .unwrap();
+        if lost_record {
+            remove(&context, &record_path(alice)).await;
+        } else {
+            remove(&context, "/users/alice").await;
+            write(&context, &record_path(alice), "damaged").await;
+        }
         let boot = Context {
             users_manager: reload(&context).await,
             ..context
         };
-        let logs = messages();
-        let skipped = logs
-            .iter()
-            .filter(|message| message.contains("Skipped the group record"))
-            .count();
-        assert_eq!(skipped, count + 1, "{file}: {logs:?}");
-        // `alice` is the administrator. The built-in root identity has no password.
-        for (name, user) in [("alice", alice), ("bob", bob)] {
-            assert_eq!(
-                authentication::user::authenticate_user(&boot, name, &password)
-                    .await
-                    .unwrap(),
-                user,
-                "{file}"
-            );
-        }
-        let manager = boot.users_manager;
-        assert!(manager.is_in_group(alice, SUDO_GROUP_IDENTIFIER), "{file}");
-        assert_eq!(
-            manager.get_group_name(GroupIdentifier::ROOT).unwrap(),
-            "root"
+        assert!(!boot.users_manager.exists_user(alice).unwrap());
+
+        // A group could get the identifier of the private group.
+        let group = GroupIdentifier::new(alice.as_u16());
+        assert_matches!(
+            create_group(&boot, "people", Some(group)).await,
+            Err(Error::Users(users::Error::DuplicateGroupIdentifier))
         );
-        assert!(
-            !manager
-                .exists_user(users::UserIdentifier::new(1500))
-                .unwrap()
+        let people = create_group(&boot, "people", None).await.unwrap();
+        assert_ne!(people, group);
+        assert_matches!(
+            create_user(&boot, "bob", &password, Some(alice)).await,
+            Err(Error::Users(users::Error::DuplicateUserIdentifier))
         );
+        let bob = create_user(&boot, "bob", &password, None).await.unwrap();
+        assert_ne!(bob, alice);
     }
-}
-
-#[task::test]
-async fn a_lost_or_damaged_sudo_record_does_not_lock_out_an_administrator() {
-    let context = fixture().await;
-    let vfs = context.virtual_file_system;
-    let task = context.task;
-    File::write_to_path(
-        vfs,
-        task,
-        authentication::seed::SEED_PENDING_PATH,
-        authentication::seed::SEED_PENDING_CONTENT,
-    )
-    .await
-    .unwrap();
-    authentication::seed::initialize_seeded(&context)
-        .await
-        .unwrap();
-    let password = random_password(&context).await;
-    let identifier = authentication::user::create_first_user(&context, "chosen", &password)
-        .await
-        .unwrap();
-    let path = "/system/accounts/groups/sudo";
-
-    // The record is lost, then damaged in three ways.
-    for damage in [
-        None,
-        Some((path, &b"{"[..])),
-        Some((path, br#"{"identifier":1001,"name":"sudo","users":[]}"#)),
-        Some((
-            "/system/accounts/groups/admins",
-            br#"{"identifier":27,"name":"admins","users":[]}"#,
-        )),
-    ] {
-        vfs.remove(task, path).await.unwrap();
-        if let Some((damaged, contents)) = damage {
-            File::write_to_path(vfs, task, damaged, contents)
-                .await
-                .unwrap();
-        }
-
-        let loaded = reload(&context).await;
-        assert!(loaded.is_in_group(identifier, SUDO_GROUP_IDENTIFIER));
-        let mut record = Vec::new();
-        File::read_from_path(vfs, task, path, &mut record)
-            .await
-            .unwrap();
-        assert!(record.starts_with(br#"{"identifier":27,"name":"sudo""#));
-    }
-}
-
-#[task::test]
-async fn a_copy_of_an_account_record_does_not_replace_the_original() {
-    let context = fixture().await;
-    authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
-        .await
-        .unwrap();
-    let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, None)
-        .await
-        .unwrap();
-    let mut record = Vec::new();
-    File::read_from_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/users/alice",
-        &mut record,
-    )
-    .await
-    .unwrap();
-    // One copy is read before the original, and one after it.
-    for copy in ["0-alice", "z-alice"] {
-        File::write_to_path(
-            context.virtual_file_system,
-            context.task,
-            format!("/system/accounts/users/{copy}").as_str(),
-            &record,
-        )
-        .await
-        .unwrap();
-    }
-
-    let boot = Context {
-        users_manager: reload(&context).await,
-        ..context
-    };
-    assert_eq!(
-        authentication::user::authenticate_user(&boot, "alice", &password)
-            .await
-            .unwrap(),
-        alice
-    );
-    for copy in ["0-alice", "z-alice"] {
-        assert!(boot.users_manager.get_user_identifier(copy).is_err());
-    }
-}
-
-#[task::test]
-async fn a_new_account_does_not_get_the_identifier_of_a_skipped_account() {
-    let context = fixture().await;
-    let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, None)
-        .await
-        .unwrap();
-    // The group record of `alice` is lost, so the account does not load.
-    context
-        .virtual_file_system
-        .remove(context.task, &"/system/accounts/groups/alice")
-        .await
-        .unwrap();
-    let boot = Context {
-        users_manager: reload(&context).await,
-        ..context
-    };
-    assert!(!boot.users_manager.exists_user(alice).unwrap());
-
-    let bob = authentication::user::create_user(&boot, "bob", &password, None)
-        .await
-        .unwrap();
-    assert_ne!(bob, alice);
 }

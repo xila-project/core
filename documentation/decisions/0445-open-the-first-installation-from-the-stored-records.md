@@ -1,6 +1,6 @@
 # 0445. Open the first installation from the stored records
 
-- Status: Accepted
+- Status: Accepted. [0456](0456-save-persistent-data-completely-or-not-at-all.md) supersedes the function that applies the rule, the `sudo` record, and the effect of the marker: with it, `create_first_user` permits the first account also when a home exists.
 - Source: [Platforms #780](https://github.com/xila-project/platforms/issues/780)
 - Date: 2026-12-26
 - Crates: `xila-authentication`, `xila-virtual-file-system`

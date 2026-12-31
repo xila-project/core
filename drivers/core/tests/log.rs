@@ -8,7 +8,7 @@ use io_error::Kind;
 use log::ring::{self, RingBuffer};
 use log::{LevelFilter, information};
 use task::TaskIdentifier;
-use users::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
+use users::names::SUDO_GROUP_IDENTIFIER;
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, VirtualFileSystem};
 
@@ -250,7 +250,7 @@ async fn check_permissions_of_other_users(
             .unwrap();
     }
     users_manager
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[member])
+        .add_to_group(member, SUDO_GROUP_IDENTIFIER)
         .unwrap();
 
     // The formatted file system has no permission for other users.

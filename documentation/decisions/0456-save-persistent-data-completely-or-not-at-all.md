@@ -1,10 +1,10 @@
 # 0456. Save persistent data completely or not at all
 
-- Status: Proposed
-- Open part: `File::save` is in `virtual_file_system`. The account records of `authentication` (points 8 and 9) do not use it yet.
+- Status: Accepted
+- Partly supersedes: 0049, 0340, 0346, 0348, 0408 and 0445. The status of each of them names the part.
 - Date: 2026-12-26
 - Source: Recorded ([Core #1600](https://github.com/xila-project/core/issues/1600))
-- Crates: `littlefs2-sys`, `xila-little-fs`, `xila-file-system`, `xila-virtual-file-system`. Later: `xila-authentication`, `xila-users`.
+- Crates: `littlefs2-sys`, `xila-little-fs`, `xila-file-system`, `xila-virtual-file-system`, `xila-authentication`, `xila-users`
 - Review trigger: LittleFS gets an upstream call that replaces a file in one commit; a record needs more than 4,096 bytes; a second persistent file system gets records.
 
 ## Context
@@ -33,7 +33,14 @@ A power cut, a full volume or an error of the device between two steps of a writ
    - An entry without attributes, from an older volume, counts as a missing file, as in an open.
    - The checks and the save share the namespace lock.
 8. **Groups.** A group of files has one record file. Its save or its removal is the only commit point. One function derives each other part from the record and can run again.
-9. **Accounts.** One record for each account, `/system/accounts/users/<identifier>.json`, holds the private group and the `sudo` grant. A shared group keeps its members in its own record. A removal first saves a state that also says if the home stays.
+9. **Accounts.** One record for each account, `/system/accounts/users/<identifier>.json`, holds the private group and the `sudo` grant. A shared group keeps its members in its own record.
+   - The private group has the name and the identifier of the account, so the record does not repeat them. The start registers the account, its private group and its grant together. The `sudo` group has no record: the users manager always has it.
+   - The home is the only part outside the record. A creation saves the record and then creates the home. After a cut between them, the first session creates the home.
+   - A new account whose home exists gets the identifier of the owner of this home, if that identifier is free. It is the case after a reset of the accounts. No other account and no group gets the identifier of an account record or of an owner in `/users`.
+   - The first step of a removal saves the record without a login and without a grant, with a state that also says if the home stays. The identifier stays reserved until the record is removed. A second call, or the next change of an account or a group, finishes the removal.
+   - `create_first_user` itself applies the rule of [0445](0445-open-the-first-installation-from-the-stored-records.md): a correct marker, or no trace of an account. Without them it returns `EarlierAccountFound`. The marker thus permits the first account also when homes exist. An image and a reset of the accounts write it. The creation of the first account removes it, and the start removes it when an account exists, for example after a power cut.
+   - After an `InvalidState` (point 5), the accounts in memory can differ from the records, and the rules of a change use the memory. Each later change of an account or a group thus returns `InvalidState` until the next start loads the records. The login of the other accounts and the two resets continue to work.
+   - Before 0.1 there is no conversion of the records of an older volume. Keep the old records, refuse a new first account, and ask for a new storage image. An old `sudo` record alone does not count: the first start of an older version wrote it without an account.
 10. **Before 0.1:** the LittleFS function, `File::save`, the authentication records and the account format with its writers. Packages keep their journal and the service marker. The other modules move later.
 
 ## Alternatives that were rejected
@@ -46,11 +53,13 @@ A power cut, a full volume or an error of the device between two steps of a writ
 - To make each old handle fail, also the readers. It costs about 100 bytes less of flash memory, but a program that only reads its files loses them after an error of another program.
 - To open each directory again by its path in the driver. The path can name another directory after a rename, and the handle would list it without a new permission check. It also costs 264 bytes more on a Cortex-M4.
 - A handle that fails after a save of its file, in place of `ResourceBusy`. The writer loses data without a signal at its write, and each handle needs a new state.
+- A conversion of the accounts of an older volume at the start. It costs 2,552 bytes of flash memory in each image, and it needs rules for a full volume and for each half state of the old records.
 
 ## Impact on the design priorities
 
 - Flash memory and RAM, size probe `default` on `thumbv7em-none-eabihf`, 2026-12-27: 1,088 bytes of flash memory for the save, 176 bytes for the creation of a directory, and no static RAM. The save needs one cache buffer (`cache_size` bytes) on the heap for the time of the call. It needs no static data.
 - `File::save`, same probe, 2026-12-31: 360 bytes of flash memory in each image with the file system, and 1,072 bytes more in an image that calls it. No static RAM.
+- The account records, same probe, 2026-12-31. An image that loads, creates, renames and logs in accounts and creates groups needs 15,104 bytes less of flash memory. About 2,700 of these bytes are the rename and the write with an offset of the virtual file system: another program in the image links them again. With the management of the accounts and the recovery, the image needs 13,432 bytes less. No change of the static RAM.
 - Wear: one commit for contents that LittleFS stores in the directory block (at most the cache size and one eighth of a block), in place of two or three. Larger contents write their blocks and one commit.
 - CPU time: one lookup, one write and one commit. After an error during the commit: one mount and one read of the entry for the check, then a second mount before the next operation. Each mount reads all metadata pairs of the volume.
 - Security: a record with a secret has its owner and its mode in the commit that makes it visible.

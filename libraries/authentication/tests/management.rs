@@ -2,7 +2,7 @@
 use core::assert_matches;
 
 use authentication::{
-    Context, Error,
+    Context, Error, Result, load_all_users_and_groups,
     management::{
         Account, GroupInformation, add_group_member, create_account, create_group, delete_account,
         delete_group, disable_login, list_accounts, list_groups, remove_group_member,
@@ -12,14 +12,11 @@ use authentication::{
 };
 use core::{
     future::{Future, poll_fn},
-    pin::pin,
-    task::{Context as PollContext, Poll},
+    pin::{Pin, pin},
+    task::Poll,
 };
-use file_system::{
-    DirectBaseOperations, DirectBlockDevice, DirectSynchronousOperations, MemoryDevice,
-    MountOperations, Path, Permissions, Size,
-};
-use std::sync::Mutex;
+use file_system::{MemoryDevice, Path, Permissions};
+use testing_support::PowerCutDevice;
 use users::{
     GroupIdentifier, UserIdentifier,
     names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
@@ -29,7 +26,10 @@ testing_support::instantiate_global_allocator!();
 
 #[path = "support/mod.rs"]
 mod support;
-use support::{mount, random_password, read, remount};
+use support::{
+    FailingDevice, Failure, check_each_cut, disk, mount, new_password, random_password, read,
+    record, record_path, remount, remove, write,
+};
 
 async fn link_exists(context: &Context<'_>, path: &str) -> bool {
     context
@@ -52,16 +52,14 @@ async fn fixture_with_capacity(
         little_fs::Options::new(256),
     )
     .unwrap();
-    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+    let context = mount(file_system, &testing_support::RandomDevice).await;
     let password = random_password(&context).await;
     let (alice, bob) = populate(&context, &password).await;
     (context, alice, bob, password)
 }
 
 async fn populate(context: &Context<'static>, password: &str) -> (UserIdentifier, UserIdentifier) {
-    authentication::group::create_group(context, SUDO_GROUP_NAME, Some(SUDO_GROUP_IDENTIFIER))
-        .await
-        .unwrap();
+    load_all_users_and_groups(context).await.unwrap();
     let alice = create_account(context, "alice", password, None, true)
         .await
         .unwrap();
@@ -143,15 +141,8 @@ async fn accounts_and_groups_are_listed() {
 
 #[task::test]
 async fn account_listing_skips_invalid_records() {
-    let (context, alice, _, _) = fixture().await;
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/users/bob",
-        b"",
-    )
-    .await
-    .unwrap();
+    let (context, alice, bob, _) = fixture().await;
+    write(&context, &record_path(bob), "").await;
 
     let accounts = list_accounts(&context).await.unwrap();
     assert_eq!(accounts.len(), 1);
@@ -171,22 +162,6 @@ async fn created_accounts_keep_their_sudo_membership_after_a_reload() {
 }
 
 #[task::test]
-async fn sudo_membership_requires_the_sudo_group() {
-    let file_system = little_fs::FileSystem::new_format(
-        MemoryDevice::<512>::new_static(512 * 1024),
-        little_fs::Options::new(256),
-    )
-    .unwrap();
-    let context = mount(file_system, &testing_support::RandomDevice, true).await;
-    let password = random_password(&context).await;
-    assert_matches!(
-        create_account(&context, "alice", &password, None, true).await,
-        Err(Error::UnknownGroup)
-    );
-    assert!(!link_exists(&context, "/system/accounts/users/alice").await);
-}
-
-#[task::test]
 async fn deleting_an_account_keeps_its_home_by_default() {
     let (context, _, bob, _) = fixture().await;
     create_group(&context, "audio", None).await.unwrap();
@@ -195,8 +170,7 @@ async fn deleting_an_account_keeps_its_home_by_default() {
 
     delete_account(&context, "bob", false).await.unwrap();
 
-    assert!(!link_exists(&context, "/system/accounts/users/bob").await);
-    assert!(!link_exists(&context, "/system/accounts/groups/bob").await);
+    assert!(!link_exists(&context, &record_path(bob)).await);
     assert!(link_exists(&context, "/users/bob").await);
     assert!(
         read(&context, "/system/accounts/groups/audio")
@@ -358,7 +332,7 @@ async fn a_home_with_long_paths_is_removed() {
 
 #[task::test]
 async fn a_home_owned_by_another_account_is_not_removed() {
-    let (context, _, _, _) = fixture().await;
+    let (context, _, bob, _) = fixture().await;
     let alice_home = context
         .virtual_file_system
         .get_statistics(&"/users/alice")
@@ -373,7 +347,7 @@ async fn a_home_owned_by_another_account_is_not_removed() {
         delete_account(&context, "bob", true).await,
         Err(Error::UserHomeAlreadyUsed)
     );
-    assert!(link_exists(&context, "/system/accounts/users/bob").await);
+    assert!(link_exists(&context, &record_path(bob)).await);
     assert!(link_exists(&context, "/users/bob").await);
 }
 
@@ -431,11 +405,7 @@ async fn renaming_an_account() {
 #[task::test]
 async fn an_account_without_a_record_is_not_renamed() {
     let (context, alice, _, _) = fixture().await;
-    context
-        .virtual_file_system
-        .remove(context.task, &"/system/accounts/users/alice")
-        .await
-        .unwrap();
+    remove(&context, &record_path(alice)).await;
     assert_matches!(
         rename_account(&context, "alice", "alicia").await,
         Err(Error::UnknownAccount)
@@ -533,7 +503,7 @@ async fn groups_are_created_and_deleted() {
     for (name, expected) in [
         ("audio", "unknown"),
         ("missing", "unknown"),
-        ("root", "unknown"),
+        ("root", "reserved"),
         (SUDO_GROUP_NAME, "reserved"),
         ("bob", "primary"),
     ] {
@@ -557,7 +527,7 @@ async fn group_members_are_added_and_removed() {
         .await
         .unwrap();
     assert!(
-        read(&context, "/system/accounts/users/bob")
+        read(&context, &record_path(bob))
             .await
             .contains(r#""sudo":true"#)
     );
@@ -608,7 +578,7 @@ async fn unknown_accounts_and_groups_are_refused() {
 
 #[task::test]
 async fn only_root_manages_accounts_and_groups() {
-    let (context, alice, _, password) = fixture().await;
+    let (context, alice, bob, password) = fixture().await;
     context.task_manager.set_user(context.task, alice).unwrap();
     let results = [
         list_accounts(&context).await.map(|_| ()),
@@ -633,165 +603,355 @@ async fn only_root_manages_accounts_and_groups() {
     }
     // Listing groups reads only memory and is available to every account.
     assert_eq!(list_groups(&context).await.len(), 4);
-    assert!(link_exists(&context, "/system/accounts/users/bob").await);
-    assert!(!link_exists(&context, "/system/accounts/users/carol").await);
+    assert!(link_exists(&context, &record_path(bob)).await);
+    assert!(!link_exists(&context, "/users/carol").await);
 }
 
-/// Rewritable storage that stops accepting writes at the selected cut.
-struct CutDevice {
-    memory: MemoryDevice<512>,
-    state: Mutex<(usize, usize)>,
-}
-
-impl CutDevice {
-    const CAPACITY: usize = 64 * 1024;
-
-    fn set_limit(&self, limit: usize) {
-        *self.state.lock().unwrap() = (0, limit);
-    }
-
-    fn writes(&self) -> usize {
-        self.state.lock().unwrap().0
-    }
-}
-
-impl DirectBaseOperations for CutDevice {
-    fn read(
-        &self,
-        context: &mut PollContext<'_>,
-        bytes: &mut [u8],
-        position: Size,
-    ) -> Poll<io_error::Result<usize>> {
-        self.memory.read(context, bytes, position)
-    }
-
-    fn write(
-        &self,
-        context: &mut PollContext<'_>,
-        bytes: &[u8],
-        position: Size,
-    ) -> Poll<io_error::Result<usize>> {
-        let mut state = self.state.lock().unwrap();
-        if state.0 >= state.1 {
-            return Poll::Ready(Err(io_error::Kind::InputOutput));
-        }
-        state.0 += 1;
-        self.memory.write(context, bytes, position)
-    }
-
-    fn control(
-        &self,
-        context: &mut PollContext<'_>,
-        command: file_system::ControlCommandIdentifier,
-        input: &shared::AnyByLayout,
-        output: &mut shared::AnyByLayout,
-    ) -> Poll<io_error::Result<()>> {
-        self.memory.control(context, command, input, output)
-    }
-}
-
-impl MountOperations for CutDevice {}
-impl DirectBlockDevice for CutDevice {}
-
-#[task::test]
-async fn account_deletion_recovers_after_each_write() {
-    let device: &'static CutDevice = Box::leak(Box::new(CutDevice {
-        memory: MemoryDevice::new(CutDevice::CAPACITY),
-        state: Mutex::new((0, usize::MAX)),
-    }));
-    let file_system =
-        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
-    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+/// A disk of 64 KiB with `alice`, `bob` and the group `audio` with `bob`.
+async fn small_disk() -> (Vec<u8>, UserIdentifier, UserIdentifier, String) {
+    let (device, context) = disk().await;
     let password = random_password(&context).await;
-    let (_, bob) = populate(&context, &password).await;
+    let (alice, bob) = populate(&context, &password).await;
     create_group(&context, "audio", None).await.unwrap();
     add_group_member(&context, "audio", "bob").await.unwrap();
+    write(&context, "/users/bob/notes.txt", "data").await;
+    (device.image(), alice, bob, password)
+}
+
+/// After the first step, the account has no login and no right. The next change
+/// of an account or a group, or a second call, finishes the removal.
+#[task::test]
+async fn account_deletion_recovers_after_each_power_cut() {
+    let (image, alice, bob, _) = small_disk().await;
+    let device = PowerCutDevice::new(image);
+    let context = remount(device).await;
     add_group_member(&context, SUDO_GROUP_NAME, "bob")
         .await
         .unwrap();
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        "/users/bob/notes.txt",
-        b"data",
-    )
-    .await
-    .unwrap();
-    let mut image = vec![0; CutDevice::CAPACITY];
-    assert_eq!(
-        device.memory.read_sync(&mut image, 0),
-        Ok(CutDevice::CAPACITY)
-    );
-
-    let context = remount(device).await;
-    device.set_limit(usize::MAX);
-    delete_account(&context, "bob", true).await.unwrap();
-    let writes = device.writes();
-
-    let mut orphan_group = false;
-    for cut in 0..=writes {
-        assert_eq!(device.memory.write_sync(&image, 0), Ok(CutDevice::CAPACITY));
-        let context = remount(device).await;
-        device.set_limit(cut);
-        let _ = delete_account(&context, "bob", true).await;
-        let manager = context.users_manager;
-        assert_eq!(
-            manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER),
-            manager.exists_user(bob).unwrap(),
-            "in-memory membership after write {cut}/{writes}"
-        );
-
-        // Remount without flushing or unmounting the interrupted file system.
-        device.set_limit(usize::MAX);
-        let boot = remount(device).await;
-        if boot.users_manager.exists_user(bob).unwrap() {
-            delete_account(&boot, "bob", true)
-                .await
-                .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
-        } else if boot.users_manager.get_group_identifier("bob").is_ok() {
-            orphan_group = true;
-            delete_group(&boot, "bob")
-                .await
-                .unwrap_or_else(|error| panic!("group after write {cut}/{writes}: {error:?}"));
+    let record = read(&context, &record_path(bob)).await;
+    for remove_home in [false, true] {
+        for second_call in [false, true] {
+            check_each_cut(
+                &device.image(),
+                async |context| {
+                    let result = delete_account(context, "bob", remove_home).await;
+                    let manager = context.users_manager;
+                    // An account without a login has no `sudo` membership.
+                    if manager.exists_user(bob).unwrap() {
+                        assert_ne!(
+                            manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER),
+                            manager.is_login_disabled(bob).unwrap()
+                        );
+                    }
+                    result
+                },
+                async |boot, was_cut| {
+                    let manager = boot.users_manager;
+                    let audio = group(boot, "audio").await;
+                    if manager.is_login_disabled(bob) == Ok(false) {
+                        assert!(was_cut);
+                        assert_eq!(read(boot, &record_path(bob)).await, record);
+                        assert!(manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
+                        assert!(manager.is_in_group(bob, audio));
+                        assert_eq!(read(boot, "/users/bob/notes.txt").await, "data");
+                        return;
+                    }
+                    if manager.exists_user(bob).unwrap() {
+                        assert!(was_cut);
+                        assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
+                    }
+                    let boot = reload(boot).await;
+                    if boot.users_manager.exists_user(bob).unwrap() {
+                        // The first call decided if the home stays.
+                        if second_call {
+                            delete_account(&boot, "bob", !remove_home).await.unwrap();
+                        } else {
+                            create_group(&boot, "video", None).await.unwrap();
+                        }
+                    }
+                    for boot in [&boot, &reload(&boot).await] {
+                        let manager = boot.users_manager;
+                        assert!(!manager.exists_user(bob).unwrap());
+                        assert!(manager.get_group_identifier("bob").is_err());
+                        assert_eq!(manager.get_group_users(audio), Ok(vec![]));
+                    }
+                    assert!(!link_exists(&boot, &record_path(bob)).await);
+                    assert_eq!(link_exists(&boot, "/users/bob").await, !remove_home);
+                    if !remove_home {
+                        let home = boot.virtual_file_system.get_statistics(&"/users/bob").await;
+                        let home = home.unwrap();
+                        assert_eq!(home.user, UserIdentifier::ROOT);
+                        assert_eq!(home.permissions, Permissions::USER_FULL);
+                    }
+                    assert_eq!(boot.users_manager.is_login_disabled(alice), Ok(false));
+                },
+            )
+            .await;
         }
-        let boot = remount(device).await;
-        let manager = boot.users_manager;
-        assert!(!manager.exists_user(bob).unwrap(), "{cut}/{writes}");
-        assert!(manager.get_group_identifier("bob").is_err());
-        assert!(!link_exists(&boot, "/users/bob").await, "{cut}/{writes}");
-        assert!(
-            manager
-                .get_group_users(group(&boot, "audio").await)
-                .unwrap()
-                .is_empty()
-        );
-        assert!(!manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER));
-        assert!(authenticate_user(&boot, "alice", &password).await.is_ok());
     }
-    assert!(orphan_group);
-    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+}
+
+/// A mounted card in the home stops the removal. The account stays closed.
+#[task::test]
+async fn an_account_with_a_started_removal_does_not_change() {
+    let (context, _, bob, password) = fixture().await;
+    let vfs = context.virtual_file_system;
+    let card = "/users/bob/card";
+    Directory::create(vfs, context.task, card).await.unwrap();
+    let device = MemoryDevice::<512>::new_static(64 * 1024);
+    let file_system =
+        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
+    vfs.mount_file_system(file_system, card, context.task)
+        .await
+        .unwrap();
+    assert_matches!(
+        delete_account(&context, "bob", true).await,
+        Err(Error::FileSystem(io_error::Kind::ResourceBusy))
+    );
+    for result in [
+        set_password(&context, "bob", &password).await,
+        add_group_member(&context, SUDO_GROUP_NAME, "bob").await,
+        rename_account(&context, "bob", "robert").await,
+    ] {
+        assert_matches!(result, Err(Error::UnknownAccount));
+    }
+    assert!(context.users_manager.is_login_disabled(bob).unwrap());
+
+    vfs.unmount(card, false).await.unwrap();
+    delete_account(&context, "bob", true).await.unwrap();
+    assert!(!context.users_manager.exists_user(bob).unwrap());
+}
+
+type Change = for<'a> fn(&'a Context<'static>) -> Pin<Box<dyn Future<Output = Result<()>> + 'a>>;
+
+/// Each other change saves one record, so a cut leaves the state before or after it.
+#[task::test]
+async fn each_other_change_is_complete_after_each_power_cut() {
+    type Check = fn(&users::Manager, UserIdentifier) -> bool;
+    let changes: [(_, Change, Check); 7] = [
+        (
+            "grant of sudo",
+            |context| Box::pin(add_group_member(context, "sudo", "bob")),
+            |manager, bob| manager.is_in_group(bob, SUDO_GROUP_IDENTIFIER),
+        ),
+        (
+            "removal of sudo",
+            |context| Box::pin(remove_group_member(context, "sudo", "carol")),
+            |manager, _| {
+                manager
+                    .get_group_users(SUDO_GROUP_IDENTIFIER)
+                    .unwrap()
+                    .len()
+                    == 1
+            },
+        ),
+        (
+            "removal of a member",
+            |context| Box::pin(remove_group_member(context, "audio", "bob")),
+            |manager, _| {
+                let audio = manager.get_group_identifier("audio").unwrap();
+                manager.get_group_users(audio).unwrap().is_empty()
+            },
+        ),
+        (
+            "new member",
+            |context| Box::pin(add_group_member(context, "audio", "alice")),
+            |manager, _| {
+                let audio = manager.get_group_identifier("audio").unwrap();
+                manager.get_group_users(audio).unwrap().len() == 2
+            },
+        ),
+        (
+            "new group",
+            |context| Box::pin(async { create_group(context, "video", None).await.map(drop) }),
+            |manager, _| manager.get_group_identifier("video").is_ok(),
+        ),
+        (
+            "removed group",
+            |context| Box::pin(delete_group(context, "audio")),
+            |manager, _| manager.get_group_identifier("audio").is_err(),
+        ),
+        (
+            "disabled login",
+            |context| Box::pin(disable_login(context, "bob")),
+            |manager, bob| manager.is_login_disabled(bob).unwrap(),
+        ),
+    ];
+    let (image, alice, bob, password) = small_disk().await;
+    let device = PowerCutDevice::new(image);
+    create_account(&remount(device).await, "carol", &password, None, true)
+        .await
+        .unwrap();
+    for (name, change, is_changed) in changes {
+        let manager = remount(device).await.users_manager;
+        assert!(!is_changed(manager, bob), "{name}");
+        check_each_cut(
+            &device.image(),
+            async |context| change(context).await,
+            async |boot, was_cut| {
+                let manager = boot.users_manager;
+                assert!(was_cut || is_changed(manager, bob), "{name}");
+                for (user, account) in [("alice", alice), ("bob", bob)] {
+                    assert_eq!(manager.get_user_identifier(user), Ok(account), "{name}");
+                }
+            },
+        )
+        .await;
+    }
 }
 
 #[task::test]
-async fn the_root_group_accepts_no_member() {
+async fn the_groups_of_accounts_and_of_root_accept_no_other_member() {
     let (context, _, bob, _) = fixture().await;
-    // Xila writes no record for the root group. An image or root can.
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/groups/root",
-        br#"{"identifier":0,"name":"root","users":[]}"#,
-    )
-    .await
-    .unwrap();
-
     assert_matches!(
         add_group_member(&context, "root", "bob").await,
         Err(Error::ReservedGroup)
     );
-    assert!(
-        !context
-            .users_manager
-            .is_in_group(bob, GroupIdentifier::ROOT)
+    assert_matches!(
+        add_group_member(&context, "alice", "bob").await,
+        Err(Error::PrimaryGroup)
     );
+    let groups = context.users_manager.get_user_groups(bob).unwrap();
+    assert_eq!(groups.len(), 1);
+}
+
+/// The accounts, the groups and the disabled logins in memory.
+fn state(manager: &users::Manager) -> String {
+    let accounts = manager.get_users().into_iter().map(|user| {
+        let name = manager.get_user_name(user).unwrap();
+        let groups = manager.get_user_groups(user).unwrap();
+        format!("{name} {:?} {groups:?}", manager.is_login_disabled(user))
+    });
+    let groups = manager.get_groups().into_iter();
+    let groups = groups.map(|group| manager.get_group_name(group).unwrap());
+    accounts.chain(groups).collect::<Vec<_>>().join(", ")
+}
+
+/// The memory follows the storage after an error of the device. When the file
+/// system cannot tell which record it holds, only a start permits a change.
+#[task::test]
+async fn an_unknown_record_stops_the_changes_until_the_next_start() {
+    let changes: [(_, Change); 8] = [
+        ("create", |context| {
+            Box::pin(async {
+                create_account(context, "carol", &new_password(), None, true)
+                    .await
+                    .map(drop)
+            })
+        }),
+        ("rename", |context| {
+            Box::pin(rename_account(context, "bob", "robert"))
+        }),
+        ("disable", |context| Box::pin(disable_login(context, "bob"))),
+        ("password", |context| {
+            Box::pin(async { set_password(context, "bob", &new_password()).await })
+        }),
+        ("delete", |context| {
+            Box::pin(delete_account(context, "bob", false))
+        }),
+        ("revoke", |context| {
+            Box::pin(remove_group_member(context, "sudo", "bob"))
+        }),
+        ("member", |context| {
+            Box::pin(add_group_member(context, "audio", "alice"))
+        }),
+        ("group", |context| {
+            Box::pin(async { create_group(context, "video", None).await.map(drop) })
+        }),
+    ];
+    let (image, alice, _, password) = small_disk().await;
+    let device = PowerCutDevice::new(image);
+    add_group_member(&remount(device).await, "sudo", "bob")
+        .await
+        .unwrap();
+    for (name, change) in changes {
+        let check = async |device: &'static FailingDevice,
+                           context: &Context<'static>,
+                           result: Result<()>| {
+            if !context.users_manager.is_outdated() {
+                let stored = reload(context).await;
+                assert_eq!(
+                    state(context.users_manager),
+                    state(stored.users_manager),
+                    "{name} {result:?}"
+                );
+                return;
+            }
+            for (later, change) in changes {
+                assert!(is_unknown(&change(context).await), "{name} {later}");
+            }
+            assert!(is_unknown(&delete_group(context, "audio").await));
+            authenticate_user(context, "alice", &password)
+                .await
+                .unwrap();
+            // The start permits the changes again.
+            let boot = remount(device).await;
+            assert_eq!(boot.users_manager.is_login_disabled(alice), Ok(false));
+            create_group(&boot, "other", None).await.unwrap();
+        };
+        check_each_error(&device.image(), change, check).await;
+    }
+}
+
+/// A change first finishes a started removal. It stops when a record of that
+/// removal is not known.
+#[task::test]
+async fn an_unknown_record_of_a_removal_stops_the_next_change() {
+    let (image, _, bob, _) = small_disk().await;
+    let device = PowerCutDevice::new(image);
+    let context = remount(device).await;
+    let started = record(bob.as_u16(), "bob")
+        .replace(r#""hash":"h""#, r#""hash":"!""#)
+        .replace(r#""state":null"#, r#""state":"removing_keeping_home""#);
+    write(&context, &record_path(bob), started).await;
+    check_each_error(
+        &device.image(),
+        |context| Box::pin(async { create_group(context, "video", None).await.map(drop) }),
+        async |_, context, result| {
+            if context.users_manager.is_outdated() {
+                assert!(is_unknown(&result));
+                assert!(context.users_manager.get_group_identifier("video").is_err());
+                #[cfg(feature = "recovery")]
+                {
+                    use authentication::recovery::{factory_reset, reset_accounts};
+                    reset_accounts(context).await.unwrap();
+                    assert!(!authentication::has_accounts(context).await.unwrap());
+                    factory_reset(context).await.unwrap();
+                }
+            }
+        },
+    )
+    .await;
+}
+
+/// Let the device fail for a short time at each operation of `change`, then
+/// call `check`. The state of a record must be unknown at least one time.
+async fn check_each_error(
+    image: &[u8],
+    change: Change,
+    check: impl AsyncFn(&'static FailingDevice, &Context<'static>, Result<()>),
+) {
+    let mut unknown = 0;
+    for (stores, operations, reads) in (0..48).map(|case| (case / 24 == 1, case / 4 % 6, case % 4))
+    {
+        let device: &'static FailingDevice = Box::leak(Box::new(FailingDevice {
+            memory: MemoryDevice::from_vec(image.to_vec()),
+            failure: Default::default(),
+        }));
+        let context = remount(device).await;
+        *device.failure.lock().unwrap() = Failure {
+            operations: Some(operations),
+            stores,
+            reads,
+        };
+        let result = change(&context).await;
+        *device.failure.lock().unwrap() = Failure::default();
+        unknown += usize::from(context.users_manager.is_outdated());
+        check(device, &context, result).await;
+    }
+    assert!(unknown > 0);
+}
+
+fn is_unknown(result: &Result<()>) -> bool {
+    matches!(result, Err(Error::FileSystem(io_error::Kind::InvalidState)))
 }

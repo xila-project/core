@@ -7,30 +7,30 @@
 //! person with physical access unless the storage is encrypted, and Xila does
 //! not encrypt storage yet.
 //!
-//! - [`reset_accounts`] removes every account record and keeps the groups and
-//!   the homes. The next boot shows the first-account screen. A new account
-//!   with the same name reuses its private group and its home, so the files
+//! - [`reset_accounts`] removes every account record and keeps the shared groups
+//!   and the homes. The next boot shows the first-account screen. A new account
+//!   with the same name gets the identifier that owns its home, so the files
 //!   stay accessible to it.
 //! - [`factory_reset`] erases the personal data: the homes, the shared and
 //!   application data, the application configuration, the system logs, the
 //!   crash reports, the Wi-Fi and network configurations, the device transfer
 //!   marker, the `owner-*` files of `/configuration/system`, the group records
-//!   and the account records. It writes the seed marker, so the next boot
-//!   creates the `sudo` group again, as at the first installation. Installed
+//!   and the account records. Installed
 //!   packages and the other system settings stay. Mounted file systems stay.
 //! - [`wait_for_request`] and [`run_prompt`] give the boot-time recovery prompt
 //!   on a console, for boards that select the serial trigger.
 //!
+//! Both write the seed marker, which permits a new first account.
+//!
 //! Every operation needs the root user. Call them at boot, before
-//! [`crate::seed::initialize_seeded`] or [`crate::load_all_users_and_groups`],
-//! or restart the device right after a call: the users manager still holds the
-//! removed accounts in memory.
+//! [`crate::load_all_users_and_groups`], or restart the device right after a
+//! call: the users manager still holds the removed accounts in memory.
 //!
 //! LittleFS removes a file by updating its metadata. The data blocks stay on
 //! the flash memory until the file system reuses them.
 
 use crate::{
-    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, USERS_FOLDER_PATH, atomic_write,
+    ACCOUNT_MUTATIONS, Context, Error, GROUP_FOLDER_PATH, Result, USERS_FOLDER_PATH, save_record,
     seed::{SEED_PENDING_CONTENT, SEED_PENDING_PATH},
 };
 use alloc::{string::String, vec::Vec};
@@ -38,13 +38,12 @@ use core::time::Duration;
 use embassy_futures::select::{Either, select};
 use file_system::{AccessFlags, Kind, Path};
 use io_error::Kind as ErrorKind;
-use users::names::SUDO_GROUP_NAME;
-use virtual_file_system::{Directory, File};
+use virtual_file_system::{Directory, File, SaveMode};
 
 /// Directory that holds the home of every account.
 const HOMES_PATH: &str = "/users";
 
-/// Directory that holds the account records and their temporary files.
+/// Directory that holds the account records.
 const ACCOUNTS_PATH: &str = "/system/accounts";
 
 /// Directories outside the homes that hold personal data. A factory reset
@@ -105,7 +104,8 @@ pub enum Choice {
     FactoryReset,
 }
 
-/// Remove every account record. Keep the group records and the homes.
+/// Remove every account record. Keep the group records and the homes, and permit
+/// a new first account.
 ///
 /// Returns the number of removed records.
 ///
@@ -113,8 +113,8 @@ pub enum Choice {
 ///
 /// - [`Error::Task`] with [`task::Error::OperationNotPermitted`] when the task
 ///   does not run as root.
-/// - [`Error::FileSystem`] when the record directory cannot be read or a record
-///   cannot be removed.
+/// - [`Error::FileSystem`] when the record directory cannot be read, a record
+///   cannot be removed, or the seed marker cannot be written.
 pub async fn reset_accounts(context: &Context<'_>) -> Result<usize> {
     context.task_manager.require_root(context.task)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
@@ -146,24 +146,16 @@ pub async fn factory_reset(context: &Context<'_>) -> Result<()> {
     context.task_manager.require_root(context.task)?;
     let _mutation = ACCOUNT_MUTATIONS.lock().await;
     erase_personal_data(context).await?;
-    // An atomic replacement: a partial marker would authorize no seed.
-    atomic_write(
-        context,
-        "/system/accounts/.seed-marker.tmp",
-        SEED_PENDING_PATH,
-        SEED_PENDING_CONTENT,
-    )
-    .await?;
     remove_account_records(context).await?;
-    // The `sudo` record goes first. A remaining one could give its privileges
-    // to a new account that gets the identifier of a former member.
-    remove_file(context, &join(GROUP_FOLDER_PATH, SUDO_GROUP_NAME)).await?;
     remove_entries(context, GROUP_FOLDER_PATH, &mut Vec::new(), |_| true).await?;
     Ok(())
 }
 
 // The caller must hold ACCOUNT_MUTATIONS.
 async fn remove_account_records(context: &Context<'_>) -> Result<usize> {
+    // Without the marker, the homes that stay would prevent a first account.
+    let marker = Path::from_str(SEED_PENDING_PATH);
+    save_record(context, marker, SEED_PENDING_CONTENT, SaveMode::Replace).await?;
     remove_entries(context, USERS_FOLDER_PATH, &mut Vec::new(), |_| true)
         .await
         .map_err(Error::FileSystem)
@@ -189,7 +181,7 @@ async fn erase_personal_data(context: &Context<'_>) -> io_error::Result<()> {
         belongs_to_the_owner,
     )
     .await?;
-    // Interrupted record writes leave temporary files with password hashes.
+    // Older versions left temporary files with password hashes here.
     // The directories of `/system/accounts` stay.
     let mut kept = alloc::vec![
         String::from(USERS_FOLDER_PATH),

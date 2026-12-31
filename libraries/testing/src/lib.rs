@@ -24,8 +24,6 @@ use executable::{ExecutableContext, Standard};
 #[cfg(feature = "environment")]
 use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Path};
 #[cfg(feature = "environment")]
-use users::names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME};
-#[cfg(feature = "environment")]
 use virtual_file_system::{VirtualFileSystem, hierarchy::create_default_hierarchy, mount_static};
 
 /// Password of the `administrator` account that [`initialize`] creates.
@@ -176,13 +174,6 @@ pub async fn initialize(graphics_enabled: bool, network_enabled: bool) -> Standa
         users_manager: users,
         task,
     };
-    authentication::group::create_group(
-        &authentication_context,
-        SUDO_GROUP_NAME,
-        Some(SUDO_GROUP_IDENTIFIER),
-    )
-    .await
-    .unwrap();
     authentication::user::create_first_user(
         &authentication_context,
         "administrator",

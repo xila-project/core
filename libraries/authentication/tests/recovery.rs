@@ -2,31 +2,24 @@
 use core::assert_matches;
 
 use authentication::{
-    Context, Error,
-    recovery::{self, Choice},
-    seed::{SEED_PENDING_CONTENT, SEED_PENDING_PATH, initialize_seeded},
+    Context, Error, load_all_users_and_groups,
+    recovery::{self, Choice, factory_reset, reset_accounts},
+    seed::{SEED_PENDING_CONTENT, SEED_PENDING_PATH},
+    user::{create_first_user, create_user},
 };
 use core::{
     task::{Context as PollContext, Poll},
     time::Duration,
 };
-use file_system::{
-    DirectBaseOperations, DirectCharacterDevice, DirectSynchronousOperations, MountOperations, Size,
-};
+use file_system::{DirectBaseOperations, DirectCharacterDevice, MountOperations, Size};
 use std::sync::Mutex;
-use users::{
-    GroupIdentifier, UserIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
+use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::{File, ItemStatic};
 testing_support::instantiate_global_allocator!();
 
-#[path = "support/cut_device.rs"]
-mod cut_device;
 #[path = "support/mod.rs"]
 mod support;
-use cut_device::CutDevice;
-use support::{exists, random_password};
+use support::{check_each_cut, disk, exists, mount, names, random_password, remount, remove};
 
 /// Personal data that a factory reset removes, with the files of the accounts.
 const PERSONAL_FILES: [&str; 17] = [
@@ -140,7 +133,7 @@ async fn fixture() -> Context<'static> {
         little_fs::Options::new(256),
     )
     .unwrap();
-    let context = mount(file_system, true).await;
+    let context = mount(file_system, &testing_support::RandomDevice).await;
     File::write_to_path(
         context.virtual_file_system,
         context.task,
@@ -149,17 +142,8 @@ async fn fixture() -> Context<'static> {
     )
     .await
     .unwrap();
-    initialize_seeded(&context).await.unwrap();
+    load_all_users_and_groups(&context).await.unwrap();
     context
-}
-
-async fn mount(file_system: little_fs::FileSystem, create_hierarchy: bool) -> Context<'static> {
-    support::mount(
-        file_system,
-        &testing_support::RandomDevice,
-        create_hierarchy,
-    )
-    .await
 }
 
 /// A fresh users manager on the same storage, as after a restart.
@@ -176,9 +160,7 @@ async fn create_first_account_with_files(context: &Context<'_>) -> UserIdentifie
 }
 
 async fn create_account_with_files(context: &Context<'_>, password: &str) -> UserIdentifier {
-    let alice = authentication::user::create_first_user(context, "alice", password)
-        .await
-        .unwrap();
+    let alice = create_first_user(context, "alice", password).await.unwrap();
     context.task_manager.set_user(context.task, alice).unwrap();
     context
         .virtual_file_system
@@ -209,12 +191,12 @@ async fn resetting_the_accounts_keeps_the_user_files() {
     assert_eq!(recovery::reset_accounts(&context).await.unwrap(), 1);
 
     let context = restarted(&context);
-    initialize_seeded(&context).await.unwrap();
+    load_all_users_and_groups(&context).await.unwrap();
     assert!(!authentication::has_accounts(&context).await.unwrap());
     assert!(exists(&context, "/users/alice/notes/list").await);
 
     // The same name gets its private group, its identifier and its files back.
-    let again = authentication::user::create_first_user(&context, "alice", &password)
+    let again = create_first_user(&context, "alice", &password)
         .await
         .unwrap();
     assert_eq!(again, alice);
@@ -304,22 +286,12 @@ async fn a_factory_reset_erases_personal_data_and_reseeds() {
     }
     assert!(exists(&context, SEED_PENDING_PATH).await);
 
-    // The next boot seeds the `sudo` group again and asks for a first account.
+    // The next start asks for a first account.
     let context = restarted(&context);
-    initialize_seeded(&context).await.unwrap();
-    assert!(!exists(&context, SEED_PENDING_PATH).await);
-    assert!(
-        exists(
-            &context,
-            &format!("/system/accounts/groups/{SUDO_GROUP_NAME}")
-        )
-        .await
-    );
+    load_all_users_and_groups(&context).await.unwrap();
     assert!(!authentication::has_accounts(&context).await.unwrap());
     let password = random_password(&context).await;
-    authentication::user::create_first_user(&context, "bob", &password)
-        .await
-        .unwrap();
+    create_first_user(&context, "bob", &password).await.unwrap();
 }
 
 /// A file in the place of an account directory closes the login. The factory
@@ -331,25 +303,10 @@ async fn a_factory_reset_repairs_a_file_in_place_of_an_account_directory() {
         let password = random_password(&context).await;
         create_account_with_files(&context, &password).await;
         // Empty the directory, then replace it with a file.
-        let names: Vec<_> =
-            virtual_file_system::Directory::open(context.virtual_file_system, context.task, path)
-                .await
-                .unwrap()
-                .filter(|entry| entry.kind == file_system::Kind::File)
-                .map(|entry| entry.name)
-                .collect();
-        for name in names {
-            context
-                .virtual_file_system
-                .remove(context.task, &format!("{path}/{name}").as_str())
-                .await
-                .unwrap();
+        for name in names(&context, path).await {
+            remove(&context, &format!("{path}/{name}")).await;
         }
-        context
-            .virtual_file_system
-            .remove(context.task, &path)
-            .await
-            .unwrap();
+        remove(&context, path).await;
         write_files(&context, &[path]).await;
 
         let boot = restarted(&context);
@@ -359,17 +316,16 @@ async fn a_factory_reset_repairs_a_file_in_place_of_an_account_directory() {
         )
         .await
         .unwrap();
-        assert!(initialize_seeded(&boot).await.is_err(), "{path}");
-        assert!(
+        assert!(load_all_users_and_groups(&boot).await.is_err(), "{path}");
+        // The account record alone permits the login.
+        assert_eq!(
             authentication::user::authenticate_user(&boot, "alice", &password)
                 .await
-                .is_err(),
-            "{path}"
+                .is_ok(),
+            path == "/system/accounts/groups"
         );
         assert!(
-            authentication::user::create_first_user(&boot, "other", &password)
-                .await
-                .is_err(),
+            create_first_user(&boot, "other", &password).await.is_err(),
             "{path}"
         );
 
@@ -381,11 +337,9 @@ async fn a_factory_reset_repairs_a_file_in_place_of_an_account_directory() {
         )
         .await
         .unwrap();
-        initialize_seeded(&boot).await.unwrap();
+        load_all_users_and_groups(&boot).await.unwrap();
         assert!(!exists(&boot, "/users/alice").await, "{path}");
-        authentication::user::create_first_user(&boot, "bob", &password)
-            .await
-            .unwrap();
+        create_first_user(&boot, "bob", &password).await.unwrap();
     }
 }
 
@@ -421,11 +375,60 @@ async fn a_factory_reset_continues_after_a_file_in_place_of_a_parent_directory()
         }
 
         let boot = restarted(&context);
-        initialize_seeded(&boot).await.unwrap();
+        load_all_users_and_groups(&boot).await.unwrap();
         let password = random_password(&boot).await;
-        authentication::user::create_first_user(&boot, "bob", &password)
-            .await
-            .unwrap();
+        create_first_user(&boot, "bob", &password).await.unwrap();
+    }
+}
+
+/// No group gets the identifier of an account that a reset removed.
+#[task::test]
+async fn an_account_that_comes_back_after_a_reset_gets_its_identifier() {
+    let (device, context) = disk().await;
+    let password = random_password(&context).await;
+    let alice = create_first_user(&context, "alice", &password)
+        .await
+        .unwrap();
+    let bob = create_user(&context, "bob", &password, None).await.unwrap();
+    reset_accounts(&context).await.unwrap();
+
+    let boot = remount(device).await;
+    let first = create_first_user(&boot, "alice", &password).await;
+    assert_eq!(first.unwrap(), alice);
+    let group = GroupIdentifier::new(bob.as_u16());
+    let people = authentication::group::create_group(&boot, "people", None).await;
+    assert_ne!(people.unwrap(), group);
+    let back = create_user(&boot, "bob", &password, None).await;
+    assert_eq!(back.unwrap(), bob);
+}
+
+#[task::test]
+async fn a_reset_works_when_another_user_owns_the_directories() {
+    for path in [
+        "/system/accounts",
+        "/system/accounts/users",
+        "/system/accounts/groups",
+    ] {
+        for factory in [false, true] {
+            let (device, context) = disk().await;
+            let password = random_password(&context).await;
+            let alice = create_first_user(&context, "alice", &password)
+                .await
+                .unwrap();
+            context
+                .virtual_file_system
+                .set_ownership(context.task, path, Some(alice), None)
+                .await
+                .unwrap();
+            if factory {
+                factory_reset(&context).await.unwrap();
+            } else {
+                reset_accounts(&context).await.unwrap();
+            }
+            let boot = remount(device).await;
+            assert!(!authentication::has_accounts(&boot).await.unwrap());
+            create_first_user(&boot, "alice", &password).await.unwrap();
+        }
     }
 }
 
@@ -471,13 +474,7 @@ async fn a_factory_reset_keeps_mounted_file_systems() {
 
 #[task::test]
 async fn no_power_cut_leaves_old_files_without_their_account() {
-    let device = CutDevice::new();
-    let file_system =
-        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
-    let context = mount(file_system, true).await;
-    authentication::group::create_group(&context, SUDO_GROUP_NAME, Some(SUDO_GROUP_IDENTIFIER))
-        .await
-        .unwrap();
+    let (device, context) = disk().await;
     let password = random_password(&context).await;
     let alice = create_account_with_files(&context, &password).await;
     let personal_files = [
@@ -486,56 +483,50 @@ async fn no_power_cut_leaves_old_files_without_their_account() {
         "/configuration/system/owner-service_key.new",
     ];
     write_files(&context, &personal_files).await;
-    let mut image = vec![0; CutDevice::CAPACITY];
-    assert_eq!(
-        device.memory.read_sync(&mut image, 0),
-        Ok(CutDevice::CAPACITY)
-    );
-
-    let remount = async || {
-        let disk = little_fs::FileSystem::new(device, little_fs::Options::new(256)).unwrap();
-        let boot = mount(disk, false).await;
-        initialize_seeded(&boot).await.unwrap();
-        boot
-    };
-    let context = remount().await;
-    device.set_limit(usize::MAX);
-    recovery::factory_reset(&context).await.unwrap();
-    let writes = device.state.lock().unwrap().writes;
-
-    for cut in 0..=writes {
-        assert_eq!(device.memory.write_sync(&image, 0), Ok(CutDevice::CAPACITY));
-        let context = remount().await;
-        device.set_limit(cut);
-        let _ = recovery::factory_reset(&context).await;
-
-        device.set_limit(usize::MAX);
-        let boot = remount().await;
-        if !authentication::has_accounts(&boot).await.unwrap() {
-            for path in personal_files.into_iter().chain(["/users/alice"]) {
-                assert!(!exists(&boot, path).await, "{path}, write {cut}/{writes}");
+    check_each_cut(
+        &device.image(),
+        async |context| recovery::factory_reset(context).await,
+        async |boot, was_cut| {
+            if authentication::has_accounts(boot).await.unwrap() {
+                assert!(was_cut);
+                assert_eq!(boot.users_manager.get_user_identifier("alice"), Ok(alice));
+            } else {
+                for path in personal_files.into_iter().chain(["/users/alice"]) {
+                    assert!(!exists(boot, path).await, "{path}");
+                }
             }
-        } else {
-            assert_eq!(
-                boot.users_manager.get_user_identifier("alice"),
-                Ok(alice),
-                "write {cut}/{writes}"
-            );
-        }
+            // A second run completes the reset. The device accepts a new first account.
+            recovery::factory_reset(boot).await.unwrap();
+            assert!(!exists(boot, "/users/alice").await);
+            let boot = restarted(boot);
+            load_all_users_and_groups(&boot).await.unwrap();
+            create_first_user(&boot, "bob", &password).await.unwrap();
+        },
+    )
+    .await;
+}
 
-        // A second run completes the reset.
-        recovery::factory_reset(&boot)
-            .await
-            .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
-        assert!(!authentication::has_accounts(&boot).await.unwrap());
-        assert!(!exists(&boot, "/users/alice").await);
-    }
-    // The last disk accepts a new first account.
-    let boot = remount().await;
-    authentication::user::create_first_user(&boot, "bob", &password)
-        .await
-        .unwrap();
-    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+/// The homes stay, so only the marker permits a new first account.
+#[task::test]
+async fn a_reset_of_the_accounts_is_complete_after_each_power_cut() {
+    let (device, context) = disk().await;
+    let password = random_password(&context).await;
+    let alice = create_account_with_files(&context, &password).await;
+    check_each_cut(
+        &device.image(),
+        async |context| recovery::reset_accounts(context).await.map(drop),
+        async |boot, was_cut| {
+            if authentication::has_accounts(boot).await.unwrap() {
+                assert!(was_cut);
+                let login = authentication::user::authenticate_user(boot, "alice", &password);
+                assert_eq!(login.await.unwrap(), alice);
+            } else {
+                let again = create_first_user(boot, "alice", &password).await.unwrap();
+                assert_eq!(again, alice);
+            }
+        },
+    )
+    .await;
 }
 
 async fn mount_console(context: &Context<'_>, input: &'static [u8]) -> &'static RecordedOutput {

@@ -6,10 +6,7 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex};
 use file_system::{AccessFlags, CreateFlags, Flags, Kind, Path, Permission, Permissions, Special};
 use io_error::Result;
 use task::{Manager, TaskIdentifier};
-use users::{
-    GroupIdentifier, UserIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
+use users::{UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
 use virtual_file_system::{Directory, File, VirtualFileSystem};
 
 use crate::{CRASH_LOOP_LIMIT, NATIVE_RECORD_CAPACITY, Record, RecordKind};
@@ -169,12 +166,6 @@ pub async fn import(
     }
 
     let _lock = STORE.lock().await;
-    let group = file_system
-        .users_manager()
-        .get_group_identifier(SUDO_GROUP_NAME)
-        .ok()
-        .filter(|group| *group == SUDO_GROUP_IDENTIFIER)
-        .unwrap_or(GroupIdentifier::ROOT);
     let directory_path = Path::SYSTEM_CRASHES;
     match file_system
         .create_directory_with_permissions(ROOT, &directory_path, DIRECTORY_PERMISSIONS)
@@ -194,9 +185,9 @@ pub async fn import(
             .set_permissions(ROOT, directory_path, DIRECTORY_PERMISSIONS)
             .await?;
     }
-    if directory.group != group {
+    if directory.group != SUDO_GROUP_IDENTIFIER {
         file_system
-            .set_ownership(ROOT, directory_path, None, Some(group))
+            .set_ownership(ROOT, directory_path, None, Some(SUDO_GROUP_IDENTIFIER))
             .await?;
     }
 
@@ -210,7 +201,7 @@ pub async fn import(
     let path = report_path(&name)?;
     write_temporary(file_system, report.bytes()).await?;
     file_system
-        .set_ownership(ROOT, TEMPORARY_REPORT, None, Some(group))
+        .set_ownership(ROOT, TEMPORARY_REPORT, None, Some(SUDO_GROUP_IDENTIFIER))
         .await?;
     file_system
         .set_permissions(ROOT, TEMPORARY_REPORT, REPORT_PERMISSIONS)

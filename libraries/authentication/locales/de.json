@@ -1,6 +1,7 @@
 {
   "errors": {
     "account_already_exists": "Ein Konto ist bereits vorhanden",
+    "earlier_account_found": "Der Speicher enthält Dateien eines früheren Kontos. Schreiben Sie das Speicherabbild neu.",
     "empty_password": "Das Passwort darf nicht leer sein",
     "home_removal_incomplete": "Das Home-Verzeichnis ist noch nicht vollständig entfernt. Löschen Sie das Konto erneut.",
     "invalid_group_name": "Ungültiger Gruppenname",

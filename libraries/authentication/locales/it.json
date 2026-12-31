@@ -1,6 +1,7 @@
 {
   "errors": {
     "account_already_exists": "Esiste già un account",
+    "earlier_account_found": "L'archivio contiene file di un account precedente. Riscrivi l'immagine dell'archivio.",
     "empty_password": "La password non può essere vuota",
     "home_removal_incomplete": "La directory home non è ancora stata rimossa del tutto. Elimina di nuovo l’account.",
     "invalid_group_name": "Nome del gruppo non valido",

@@ -26,10 +26,7 @@ use peripherals::human_interface::{
     REPORT_IDENTIFIER_MOUSE,
 };
 use support::{initialize, open};
-use users::{
-    GroupIdentifier, UserIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
+use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
 
 #[derive(Default)]
 struct Recorded {
@@ -287,9 +284,7 @@ async fn only_the_sudo_group_opens_the_node() {
             .add_user(identifier, name, GroupIdentifier::ROOT, "/")
             .unwrap();
     }
-    users
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[member])
-        .unwrap();
+    users.add_to_group(member, SUDO_GROUP_IDENTIFIER).unwrap();
     // The formatted file system has no permission for other users.
     for directory in ["/", "/devices", "/devices/human_interface"] {
         vfs.set_permissions(task, directory, file_system::Permissions::DIRECTORY_DEFAULT)

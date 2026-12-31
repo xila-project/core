@@ -1,6 +1,6 @@
 # 0346. Manage accounts and groups as root
 
-- Status: Accepted
+- Status: Accepted. [0456](0456-save-persistent-data-completely-or-not-at-all.md) supersedes the steps of `delete_account` and of the replacement of a record.
 - Date: 2026-12-06
 - Source: [Core #1024](https://github.com/xila-project/core/issues/1024)
 - Crates: `xila-authentication`, `xila-users`

@@ -1,6 +1,7 @@
 {
   "errors": {
     "account_already_exists": "Un compte existe déjà",
+    "earlier_account_found": "Le stockage contient des fichiers d’un ancien compte. Réécrivez l’image de stockage.",
     "empty_password": "Le mot de passe ne doit pas être vide",
     "home_removal_incomplete": "Le répertoire personnel n’est pas encore entièrement supprimé. Supprimez à nouveau le compte.",
     "invalid_group_name": "Nom de groupe invalide",

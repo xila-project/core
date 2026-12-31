@@ -15,8 +15,7 @@ fn is_valid_application_identifier(application_id: &str) -> bool {
 impl VirtualFileSystem {
     /// The home recorded in the user's account.
     ///
-    /// Accounts record their home when they are created (`/users/<user name>`),
-    /// and accounts saved before homes were recorded keep `/users/<identifier>`.
+    /// Accounts record their home when they are created (`/users/<user name>`).
     /// The home is read from the account, never derived from the current user
     /// name, so renaming a user does not move or lose their home. Recorded
     /// homes are always a single entry directly below `/users`.

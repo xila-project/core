@@ -11,10 +11,7 @@ use alloc::string::String;
 use file_system::{AccessFlags, CreateFlags, Flags, MemoryDevice, Permissions};
 use local_time::{CONFIGURATION_PATH, ENVIRONMENT_VARIABLE, Setting};
 use task::{TaskIdentifier, test};
-use users::{
-    GroupIdentifier, UserIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
+use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
 use virtual_file_system::{File, VirtualFileSystem};
 
 const PARIS: &str = "CET-1CEST,M3.5.0,M10.5.0/3";
@@ -273,9 +270,7 @@ async fn set_requires_root() {
     let group = GroupIdentifier::new(user.as_u16());
     users.add_group(group, "user", &[]).unwrap();
     users.add_user(user, "user", group, "/users/user").unwrap();
-    users
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[user])
-        .unwrap();
+    users.add_to_group(user, SUDO_GROUP_IDENTIFIER).unwrap();
 
     as_user(task, user, async move |child| {
         let setting = Setting::new(None, "JST-9").unwrap();

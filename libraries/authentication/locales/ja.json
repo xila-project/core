@@ -1,6 +1,7 @@
 {
   "errors": {
     "account_already_exists": "アカウントが既に存在します",
+    "earlier_account_found": "ストレージに以前のアカウントのファイルがあります。ストレージイメージを再度書き込んでください。",
     "empty_password": "パスワードを空にすることはできません",
     "home_removal_incomplete": "ホームディレクトリはまだ完全には削除されていません。もう一度アカウントを削除してください。",
     "invalid_group_name": "グループ名が無効です",

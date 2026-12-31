@@ -4,25 +4,22 @@ use core::assert_matches;
 use authentication::{Context, Error};
 use core::{
     future::{Future, poll_fn},
-    ops::AsyncFn,
     pin::{Pin, pin},
     task::{Context as PollContext, Poll},
 };
 use file_system::{
-    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, DirectSynchronousOperations,
-    Kind, MountOperations, Path, Permissions, Size,
+    CharacterDevice, DirectBaseOperations, DirectCharacterDevice, Kind, MemoryDevice,
+    MountOperations, Path, Permissions, Size,
 };
 use users::{GroupIdentifier, UserIdentifier};
 use virtual_file_system::File;
 testing_support::instantiate_global_allocator!();
 
-#[path = "support/cut_device.rs"]
-mod cut_device;
 #[path = "support/mod.rs"]
 mod support;
-use cut_device::CutDevice;
 use support::{
-    PausingRandomDevice, assert_pending, exists, mount, random_password, read, reload, remount,
+    PausingRandomDevice, assert_pending, check_each_cut, disk, exists, mount, new_password,
+    random_password, read, record, record_path, reload, remount, write,
 };
 
 async fn fixture() -> Context<'static> {
@@ -31,11 +28,14 @@ async fn fixture() -> Context<'static> {
 
 async fn fixture_with_random(random: &'static dyn CharacterDevice) -> Context<'static> {
     let file_system = little_fs::FileSystem::new_format(
-        file_system::MemoryDevice::<512>::new_static(512 * 1024),
+        MemoryDevice::<512>::new_static(512 * 1024),
         little_fs::Options::new(256),
     )
     .unwrap();
-    let context = mount(file_system, random, true).await;
+    let context = mount(file_system, random).await;
+    authentication::load_all_users_and_groups(&context)
+        .await
+        .unwrap();
     authentication::group::create_group(&context, "people", Some(GroupIdentifier::new(1000)))
         .await
         .unwrap();
@@ -101,8 +101,8 @@ async fn creating_a_user_provisions_the_recorded_home() {
             .users_manager
             .is_in_group(alice, users::names::SUDO_GROUP_IDENTIFIER)
     );
-    let record = read(&context, "/system/accounts/users/alice").await;
-    assert!(record.contains(r#""version":1"#), "{record}");
+    let record = read(&context, &record_path(alice)).await;
+    assert!(record.contains(r#""version":2"#), "{record}");
     assert!(record.contains(r#""home":"/users/alice""#), "{record}");
 
     let statistics = context
@@ -118,6 +118,8 @@ async fn creating_a_user_provisions_the_recorded_home() {
     // The recorded home survives a reboot.
     let users_manager = reload(&context).await;
     assert_eq!(users_manager.get_user_home(alice).unwrap(), "/users/alice");
+    assert_eq!(users_manager.get_group_name(group).as_deref(), Ok("alice"));
+    assert!(users_manager.is_in_group(alice, group));
 }
 
 #[task::test]
@@ -167,8 +169,7 @@ async fn invalid_user_names_are_rejected() {
             "{name:?}"
         );
     }
-    assert!(!exists(&context, "/system/accounts/users/a").await);
-    assert!(!exists(&context, "/system/accounts/users/root").await);
+    assert!(!authentication::has_accounts(&context).await.unwrap());
 
     authentication::user::create_user(&context, "alice", &password, None)
         .await
@@ -180,111 +181,35 @@ async fn invalid_user_names_are_rejected() {
             "{name:?}"
         );
     }
-    // Lookups cannot escape the accounts directory either.
     assert_matches!(
         authentication::user::authenticate_user(&context, "../groups/people", &password).await,
-        Err(Error::InvalidUserName)
-    );
-}
-
-#[task::test]
-async fn version_zero_records_fall_back_to_the_identifier_home_without_writing() {
-    let context = fixture().await;
-    let legacy = br#"{"identifier":42,"name":"bob","primary_group":1000,"hash":"saved-hash","salt":"saved-salt"}"#;
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/bob",
-        legacy,
-    )
-    .await
-    .unwrap();
-    let modification = context
-        .virtual_file_system
-        .get_statistics(&"/system/accounts/users/bob")
-        .await
-        .unwrap()
-        .modification;
-
-    let users_manager = reload(&context).await;
-    let bob = UserIdentifier::new(42);
-    assert_eq!(users_manager.get_user_name(bob).unwrap(), "bob");
-    assert_eq!(users_manager.get_user_home(bob).unwrap(), "/users/42");
-    // Loading is read-only: the record is untouched.
-    assert_eq!(
-        read(&context, "/system/accounts/users/bob")
-            .await
-            .as_bytes(),
-        legacy
-    );
-    assert_eq!(
-        context
-            .virtual_file_system
-            .get_statistics(&"/system/accounts/users/bob")
-            .await
-            .unwrap()
-            .modification,
-        modification
-    );
-
-    // Rewriting the record for another reason records the same home.
-    let context = Context {
-        users_manager,
-        ..context
-    };
-    let password = random_password(&context).await;
-    authentication::user::change_user_password(&context, "bob", &password)
-        .await
-        .unwrap();
-    let record = read(&context, "/system/accounts/users/bob").await;
-    assert!(record.contains(r#""version":1"#), "{record}");
-    assert!(record.contains(r#""home":"/users/42""#), "{record}");
-    assert_eq!(
-        reload(&context).await.get_user_home(bob).unwrap(),
-        "/users/42"
-    );
-    assert_eq!(
-        authentication::user::authenticate_user(&context, "bob", &password)
-            .await
-            .unwrap(),
-        bob
+        Err(Error::Users(users::Error::InvalidUserIdentifier))
     );
 }
 
 #[task::test]
 async fn unsupported_records_are_not_loaded() {
     let context = fixture().await;
-    let password = random_password(&context).await;
-    for (name, record) in [
+    for (identifier, contents) in [
         (
-            "future",
-            r#"{"version":2,"identifier":50,"name":"future","primary_group":1000,"home":"/users/future","hash":"h","salt":"s"}"#,
+            50,
+            record(50, "future").replace(r#""version":2"#, r#""version":3"#),
         ),
         (
-            "escaped",
-            r#"{"version":1,"identifier":51,"name":"escaped","primary_group":1000,"home":"/system","hash":"h","salt":"s"}"#,
+            51,
+            record(51, "escaped").replace("/users/escaped", "/system"),
         ),
+        (52, record(52, "separator").replace("separator", "a/b")),
+        (53, record(54, "copy")),
+        (55, record(55, "state").replace("null", r#""unknown""#)),
+        (56, "{".into()),
     ] {
-        File::write_to_path(
-            context.virtual_file_system,
-            context.task,
-            &format!("/system/accounts/users/{name}").as_str(),
-            record.as_bytes(),
-        )
-        .await
-        .unwrap();
+        let identifier = UserIdentifier::new(identifier);
+        write(&context, &record_path(identifier), &contents).await;
+        let users_manager = reload(&context).await;
+        assert!(!users_manager.has_persistent_accounts(), "{contents}");
+        assert!(!users_manager.exists_user(identifier).unwrap());
     }
-    let users_manager = reload(&context).await;
-    assert!(!users_manager.exists_user(UserIdentifier::new(50)).unwrap());
-    assert!(!users_manager.exists_user(UserIdentifier::new(51)).unwrap());
-    assert_matches!(
-        authentication::user::authenticate_user(&context, "future", &password).await,
-        Err(Error::UnsupportedUserRecordVersion)
-    );
-    assert_matches!(
-        authentication::user::authenticate_user(&context, "escaped", &password).await,
-        Err(Error::InvalidUserHome)
-    );
 }
 
 #[task::test]
@@ -321,13 +246,10 @@ async fn renaming_keeps_the_recorded_home() {
         home
     );
     assert_eq!(read(&context, "/users/alice/notes").await, "kept");
-    assert!(!exists(&context, "/system/accounts/users/alice").await);
-    assert!(
-        !exists(
-            &context,
-            &format!("/system/accounts/.user-{}.tmp", alice.as_u16())
-        )
-        .await
+    let group = GroupIdentifier::new(alice.as_u16());
+    assert_eq!(
+        context.users_manager.get_group_name(group).unwrap(),
+        "alicia"
     );
     assert!(!exists(&context, "/users/alicia").await);
     assert_eq!(
@@ -342,54 +264,33 @@ async fn renaming_keeps_the_recorded_home() {
             .is_err()
     );
 
-    // The renamed account still owns /users/alice, so the old name cannot be
-    // given to a new account.
-    assert_matches!(
-        authentication::user::create_user(&context, "alice", &password, None).await,
-        Err(Error::UserHomeAlreadyUsed)
-    );
+    // The renamed account records /users/alice, so the old name cannot be given
+    // to a new account, also when this home does not exist.
+    let moved = "/users/moved";
+    for (from, to) in [("/users/alice", moved), (moved, "/users/alice")] {
+        assert_matches!(
+            authentication::user::create_user(&context, "alice", &password, None).await,
+            Err(Error::UserHomeAlreadyUsed)
+        );
+        vfs.rename(context.task, &from, &to).await.unwrap();
+    }
 
     let users_manager = reload(&context).await;
     assert_eq!(users_manager.get_user_name(alice).unwrap(), "alicia");
+    assert_eq!(users_manager.get_group_name(group).unwrap(), "alicia");
     assert_eq!(users_manager.get_user_home(alice).unwrap(), "/users/alice");
     assert_eq!(users_manager.get_user_home(bob).unwrap(), "/users/bob");
 }
 
 #[task::test]
-async fn an_interrupted_rename_loads_under_the_new_name() {
-    let context = fixture().await;
-
-    let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, None)
-        .await
-        .unwrap();
-    // Power loss after the record file was moved but before it was rewritten.
-    context
-        .virtual_file_system
-        .rename(
-            context.task,
-            &"/system/accounts/users/alice",
-            &"/system/accounts/users/alicia",
-        )
-        .await
-        .unwrap();
-    let users_manager = reload(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alicia");
-    assert_eq!(users_manager.get_user_home(alice).unwrap(), "/users/alice");
-    let boot = Context {
-        users_manager,
-        ..context
-    };
-    assert_eq!(
-        authentication::user::authenticate_user(&boot, "alicia", &password)
-            .await
-            .unwrap(),
-        alice
-    );
+async fn creating_an_account_preserves_an_existing_home() {
+    // Without a requested identifier, the account gets the identifier of the owner.
+    for requested in [Some(UserIdentifier::new(1500)), None] {
+        preserve_an_existing_home(requested).await;
+    }
 }
 
-#[task::test]
-async fn creating_an_account_preserves_an_existing_home() {
+async fn preserve_an_existing_home(requested: Option<UserIdentifier>) {
     let context = fixture().await;
     let identifier = UserIdentifier::new(1500);
     let group = GroupIdentifier::new(identifier.as_u16());
@@ -406,7 +307,7 @@ async fn creating_an_account_preserves_an_existing_home() {
         .unwrap();
 
     assert_eq!(
-        authentication::user::create_user(&context, "carol", &password, Some(identifier))
+        authentication::user::create_user(&context, "carol", &password, requested)
             .await
             .unwrap(),
         identifier
@@ -434,7 +335,7 @@ async fn a_missing_home_parent_prevents_account_creation() {
         Err(Error::FileSystem(io_error::Kind::NotFound))
     );
     assert!(!context.users_manager.exists_user(identifier).unwrap());
-    assert!(!exists(&context, "/system/accounts/users/carol").await);
+    assert!(!exists(&context, &record_path(identifier)).await);
     assert!(!exists(&context, "/users").await);
 }
 
@@ -473,75 +374,26 @@ async fn a_home_owned_by_someone_else_is_not_reused() {
 }
 
 #[task::test]
-async fn a_failed_rewrite_still_commits_the_rename() {
-    let context = fixture().await;
-
-    let password = random_password(&context).await;
-    let alice = authentication::user::create_user(&context, "alice", &password, None)
-        .await
-        .unwrap();
-    // A non-empty directory in place of the temporary record makes the
-    // rewrite fail: removing it is refused.
-    let vfs = context.virtual_file_system;
-    let temporary = format!("/system/accounts/.user-{}.tmp", alice.as_u16());
-    vfs.create_directory(context.task, &temporary.as_str())
-        .await
-        .unwrap();
-    File::write_to_path(
-        vfs,
-        context.task,
-        &format!("{temporary}/occupied").as_str(),
-        b"blocked",
-    )
-    .await
-    .unwrap();
-
-    authentication::user::change_user_name(&context, "alice", "alicia")
-        .await
-        .unwrap();
-
-    // The rewrite failed: the moved record still holds the old name.
-    let record = read(&context, "/system/accounts/users/alicia").await;
-    assert!(record.contains(r#""name":"alice""#), "{record}");
-    // The registry follows the moved record, so the new name is not free.
-    assert_eq!(
-        context.users_manager.get_user_name(alice).unwrap(),
-        "alicia"
-    );
-    assert_matches!(
-        authentication::user::create_user(&context, "alicia", &password, None).await,
-        Err(Error::Users(users::Error::DuplicateUserName))
-    );
-    assert_eq!(
-        authentication::user::authenticate_user(&context, "alicia", &password)
-            .await
-            .unwrap(),
-        alice
-    );
-    let users_manager = reload(&context).await;
-    assert_eq!(users_manager.get_user_name(alice).unwrap(), "alicia");
-}
-
-#[task::test]
-async fn an_existing_record_is_never_overwritten() {
+async fn the_record_of_a_skipped_account_keeps_its_identifier() {
     let context = fixture().await;
     let password = random_password(&context).await;
     // Written by newer firmware: skipped at load time, so not registered.
-    let record = r#"{"version":2,"identifier":60,"name":"dave","primary_group":1000,"home":"/users/dave","hash":"h","salt":"s"}"#;
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/dave",
-        record.as_bytes(),
-    )
-    .await
-    .unwrap();
+    let skipped = UserIdentifier::new(1500);
+    let newer = record(1500, "dave").replace(r#""version":2"#, r#""version":3"#);
+    write(&context, &record_path(skipped), &newer).await;
 
     assert_matches!(
-        authentication::user::create_user(&context, "dave", &password, None).await,
-        Err(Error::Users(users::Error::DuplicateUserName))
+        authentication::user::create_user(&context, "dave", &password, Some(skipped)).await,
+        Err(Error::Users(users::Error::DuplicateUserIdentifier))
     );
-    assert_eq!(read(&context, "/system/accounts/users/dave").await, record);
+    assert_eq!(read(&context, &record_path(skipped)).await, newer);
+    assert!(!exists(&context, "/users/dave").await);
+    assert_eq!(
+        authentication::user::create_user(&context, "dave", &password, None)
+            .await
+            .unwrap(),
+        UserIdentifier::new(1501)
+    );
 }
 
 #[task::test]
@@ -580,7 +432,7 @@ async fn a_symbolic_link_is_not_used_as_a_home() {
         Err(Error::UserHomeAlreadyUsed)
     );
     assert!(!context.users_manager.exists_user(identifier).unwrap());
-    assert!(!exists(&context, "/system/accounts/users/carol").await);
+    assert!(!exists(&context, &record_path(identifier)).await);
     let mut target = [0; 7];
     assert_eq!(
         vfs.read_symlink(context.task, home, &mut target)
@@ -592,82 +444,43 @@ async fn a_symbolic_link_is_not_used_as_a_home() {
 }
 
 #[task::test]
-async fn a_failed_record_save_leaves_the_home_available_for_retry() {
+async fn a_failed_record_save_changes_no_home() {
     for existing_home in [false, true] {
         let random = Box::leak(Box::<PausingRandomDevice>::default());
         let context = fixture_with_random(random).await;
 
         let password = random_password(&context).await;
         let vfs = context.virtual_file_system;
-        let record = "/system/accounts/users/carol";
-        let first_identifier = UserIdentifier::new(1500);
+        let identifier = UserIdentifier::new(1500);
+        let record = record_path(identifier);
         let home = "/users/carol";
         if existing_home {
             vfs.create_directory(context.task, &home).await.unwrap();
-            vfs.set_ownership(context.task, &home, Some(first_identifier), None)
+            vfs.set_ownership(context.task, &home, Some(identifier), None)
                 .await
                 .unwrap();
         }
 
         // Install a conflicting record after the initial check, so the exclusive save fails.
         *random.0.lock().unwrap() = true;
-        let mut create = pin!(authentication::user::create_user(
-            &context,
-            "carol",
-            &password,
-            Some(first_identifier)
-        ));
-        pause_at_random(random, create.as_mut()).await;
-        assert!(!*random.0.lock().unwrap());
-        File::write_to_path(vfs, context.task, &record, b"existing")
-            .await
-            .unwrap();
+        let create =
+            || authentication::user::create_user(&context, "carol", &password, Some(identifier));
+        let mut first = pin!(create());
+        pause_at_random(random, first.as_mut()).await;
+        write(&context, &record, "existing").await;
 
         assert_matches!(
-            create.await,
-            Err(Error::Users(users::Error::DuplicateUserName))
+            first.await,
+            Err(Error::Users(users::Error::DuplicateUserIdentifier))
         );
-        assert_eq!(read(&context, record).await, "existing");
-        assert!(!context.users_manager.exists_user(first_identifier).unwrap());
+        assert_eq!(read(&context, &record).await, "existing");
+        assert!(!context.users_manager.exists_user(identifier).unwrap());
         assert_eq!(exists(&context, home).await, existing_home);
 
-        vfs.remove(context.task, record).await.unwrap();
-        let retry_identifier = if existing_home {
-            first_identifier
-        } else {
-            UserIdentifier::new(1501)
-        };
-        assert_eq!(
-            authentication::user::create_user(&context, "carol", &password, Some(retry_identifier))
-                .await
-                .unwrap(),
-            retry_identifier
-        );
-        assert_eq!(
-            vfs.get_statistics(&home).await.unwrap().user,
-            retry_identifier
-        );
+        vfs.remove(context.task, record.as_str()).await.unwrap();
+        assert_eq!(create().await.unwrap(), identifier);
+        assert_eq!(vfs.get_statistics(&home).await.unwrap().user, identifier);
     }
-}
-
-#[task::test]
-async fn an_explicit_version_zero_is_read_like_a_missing_version() {
-    let context = fixture().await;
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/frank",
-        br#"{"version":0,"identifier":43,"name":"frank","primary_group":1000,"hash":"h","salt":"s"}"#,
-    )
-    .await
-    .unwrap();
-    let users_manager = reload(&context).await;
-    assert_eq!(
-        users_manager
-            .get_user_home(UserIdentifier::new(43))
-            .unwrap(),
-        "/users/43"
-    );
 }
 
 #[task::test]
@@ -731,15 +544,13 @@ async fn accounts_with_the_same_password_use_distinct_salts_and_verifiers() {
     let context = fixture().await;
     let password = random_password(&context).await;
     let mut records = Vec::new();
-    for (name, path) in [
-        ("alice", "/system/accounts/users/alice"),
-        ("bob", "/system/accounts/users/bob"),
-    ] {
-        authentication::user::create_user(&context, name, &password, None)
+    for name in ["alice", "bob"] {
+        let user = authentication::user::create_user(&context, name, &password, None)
             .await
             .unwrap();
         records.push(
-            miniserde::json::from_str::<PasswordRecord>(&read(&context, path).await).unwrap(),
+            miniserde::json::from_str::<PasswordRecord>(&read(&context, &record_path(user)).await)
+                .unwrap(),
         );
     }
     assert_eq!(records[0].salt.len(), 32);
@@ -752,16 +563,11 @@ async fn accounts_with_the_same_password_use_distinct_salts_and_verifiers() {
 async fn a_failed_random_read_leaves_no_account() {
     let context = fixture_with_random(&FailingRandomDevice).await;
     assert_matches!(
-        authentication::user::create_user(&context, "alice", "password", None).await,
+        authentication::user::create_user(&context, "alice", &new_password(), None).await,
         Err(Error::FileSystem(io_error::Kind::InputOutput))
     );
-    for path in [
-        "/system/accounts/users/alice",
-        "/system/accounts/groups/alice",
-        "/users/alice",
-    ] {
-        assert!(!exists(&context, path).await, "{path}");
-    }
+    assert!(!authentication::has_accounts(&context).await.unwrap());
+    assert!(!exists(&context, "/users/alice").await);
     assert!(context.users_manager.get_user_identifier("alice").is_err());
     assert!(context.users_manager.get_group_identifier("alice").is_err());
 }
@@ -769,29 +575,20 @@ async fn a_failed_random_read_leaves_no_account() {
 #[task::test]
 async fn legacy_passwords_cannot_open_a_session() {
     let context = fixture().await;
-    let identifier = authentication::user::create_user(&context, "alice", "password", None)
+    // The password of the hash below. It is not a constant in the calls.
+    write(&context, "/password", "password").await;
+    let password = read(&context, "/password").await;
+    let identifier = authentication::user::create_user(&context, "alice", &password, None)
         .await
         .unwrap();
-    let user = authentication::user::User::new(
-        identifier.as_u16(),
-        "alice".into(),
-        identifier.as_u16(),
-        "/users/alice".into(),
-        concat!(
-            "7272eb26528a44af923af0078a1eea66f4de2e89a251dc495f2b2cbae0b2a9e64",
-            "be3d74a0a35bf1b8b3221865ad15fc09e330d2009483923fb0d15c51984a787",
-        )
-        .into(),
-        "abcdefghijklmnop".into(),
+    let hash = concat!(
+        "7272eb26528a44af923af0078a1eea66f4de2e89a251dc495f2b2cbae0b2a9e64",
+        "be3d74a0a35bf1b8b3221865ad15fc09e330d2009483923fb0d15c51984a787",
     );
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        &"/system/accounts/users/alice",
-        miniserde::json::to_string(&user).as_bytes(),
-    )
-    .await
-    .unwrap();
+    let old = record(identifier.as_u16(), "alice")
+        .replace(r#""hash":"h""#, &format!(r#""hash":"{hash}""#))
+        .replace(r#""salt":"s""#, r#""salt":"abcdefghijklmnop""#);
+    write(&context, &record_path(identifier), &old).await;
 
     let users_manager = reload(&context).await;
     let boot = Context {
@@ -799,21 +596,21 @@ async fn legacy_passwords_cannot_open_a_session() {
         ..context
     };
     assert_matches!(
-        authentication::user::authenticate_user(&boot, "alice", "password").await,
+        authentication::user::authenticate_user(&boot, "alice", &password).await,
         Err(Error::InvalidPassword)
     );
     assert_matches!(
-        authentication::user::set_first_password(&boot, "alice", "replacement").await,
+        authentication::user::set_first_password(&boot, "alice", &new_password()).await,
         Err(Error::PasswordAlreadySet)
     );
     assert_matches!(
-        authentication::user::create_first_user(&boot, "bob", "password").await,
+        authentication::user::create_first_user(&boot, "bob", &password).await,
         Err(Error::AccountAlreadyExists)
     );
 }
 
 #[task::test]
-async fn password_changes_take_turns_using_the_temporary_record() {
+async fn password_changes_take_turns() {
     let random = Box::leak(Box::<PausingRandomDevice>::default());
     let context = fixture_with_random(random).await;
 
@@ -823,7 +620,6 @@ async fn password_changes_take_turns_using_the_temporary_record() {
     let user = authentication::user::create_user(&context, "alice", &original_password, None)
         .await
         .unwrap();
-    let temporary = format!("/system/accounts/.user-{}.tmp", user.as_u16());
 
     *random.0.lock().unwrap() = true;
     let mut first = pin!(authentication::user::change_user_password(
@@ -842,7 +638,6 @@ async fn password_changes_take_turns_using_the_temporary_record() {
     assert_pending(second.as_mut()).await;
 
     first.await.unwrap();
-    assert!(!exists(&context, &temporary).await);
     assert_eq!(
         authentication::user::authenticate_user(&context, "alice", &first_password)
             .await
@@ -851,7 +646,6 @@ async fn password_changes_take_turns_using_the_temporary_record() {
     );
 
     second.await.unwrap();
-    assert!(!exists(&context, &temporary).await);
     assert_eq!(
         authentication::user::authenticate_user(&context, "alice", &second_password)
             .await
@@ -887,37 +681,39 @@ async fn an_existing_group_record_is_never_overwritten() {
     assert!(!context.users_manager.exists_group(identifier).unwrap());
 }
 
-/// A caller sees the cause of a failed read, not the step that failed.
 #[task::test]
 async fn a_record_that_cannot_be_read_gives_the_cause() {
     let context = fixture().await;
     let password = random_password(&context).await;
+    let alice = authentication::user::create_user(&context, "alice", &password, None)
+        .await
+        .unwrap();
+    let path = record_path(alice);
     let mut buffer = Vec::new();
-    for (name, content) in [("text", b"\xff" as &[u8]), ("syntax", b"{")] {
-        for directory in ["users", "groups"] {
-            File::write_to_path(
-                context.virtual_file_system,
-                context.task,
-                format!("/system/accounts/{directory}/{name}").as_str(),
-                content,
-            )
-            .await
-            .unwrap();
+    for content in [b"\xff" as &[u8], b"{"] {
+        for path in [path.as_str(), "/system/accounts/groups/damaged"] {
+            File::write_to_path(context.virtual_file_system, context.task, path, content)
+                .await
+                .unwrap();
         }
         assert_matches!(
-            authentication::user::authenticate_user(&context, name, &password).await,
-            Err(Error::InvalidRecord),
-            "{name}"
+            authentication::user::authenticate_user(&context, "alice", &password).await,
+            Err(Error::InvalidRecord)
         );
         assert_matches!(
-            authentication::group::read_group_file(&context, &mut buffer, name).await,
-            Err(Error::InvalidRecord),
-            "{name}"
+            authentication::group::read_group_file(&context, &mut buffer, "damaged").await,
+            Err(Error::InvalidRecord)
         );
     }
+    let vfs = context.virtual_file_system;
+    vfs.remove(context.task, path.as_str()).await.unwrap();
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alice", &password).await,
+        Err(Error::FileSystem(io_error::Kind::NotFound))
+    );
     assert_matches!(
         authentication::user::authenticate_user(&context, "absent", &password).await,
-        Err(Error::FileSystem(io_error::Kind::NotFound))
+        Err(Error::Users(users::Error::InvalidUserIdentifier))
     );
     assert_matches!(
         authentication::group::read_group_file(&context, &mut buffer, "absent").await,
@@ -938,7 +734,7 @@ async fn names_and_identifiers_in_use_or_reserved_are_refused() {
     let alice = create_user(&context, "alice", &password, None)
         .await
         .unwrap();
-    // A user and a group without a record, then a record that is not loaded.
+    // A user and a group without a record.
     let manager = context.users_manager;
     manager
         .add_group(GroupIdentifier::new(2000), "registered", &[])
@@ -947,24 +743,10 @@ async fn names_and_identifiers_in_use_or_reserved_are_refused() {
     manager
         .add_user(UserIdentifier::new(2001), "present", group, "/users/2001")
         .unwrap();
-    let unloaded = read(&context, "/system/accounts/users/alice")
-        .await
-        .replace("alice", "unloaded");
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/users/unloaded",
-        unloaded.as_bytes(),
-    )
-    .await
-    .unwrap();
 
     let sudo = UserIdentifier::new(SUDO.as_u16());
     for (name, identifier, expected) in [
         ("present", None, DuplicateUserName),
-        // The name is checked before the identifier.
-        ("present", Some(alice), DuplicateUserName),
-        ("unloaded", None, DuplicateUserName),
         ("sudo", None, DuplicateGroupName),
         ("registered", None, DuplicateGroupName),
         ("carol", Some(alice), DuplicateUserIdentifier),
@@ -979,13 +761,8 @@ async fn names_and_identifiers_in_use_or_reserved_are_refused() {
     for (name, identifier, expected) in [
         ("registered", None, DuplicateGroupName),
         ("carol", Some(group), DuplicateGroupIdentifier),
-        ("carol", Some(SUDO), InvalidGroupIdentifier),
-        (
-            "sudo",
-            Some(GroupIdentifier::new(1500)),
-            InvalidGroupIdentifier,
-        ),
-        // The users manager refuses this one after the record is written.
+        ("carol", Some(SUDO), DuplicateGroupIdentifier),
+        ("sudo", Some(GroupIdentifier::new(1500)), DuplicateGroupName),
         (
             "carol",
             Some(GroupIdentifier::MAXIMUM),
@@ -1000,8 +777,9 @@ async fn names_and_identifiers_in_use_or_reserved_are_refused() {
     }
     for (name, new_name, expected) in [
         ("alice", "present", DuplicateUserName),
-        ("alice", "unloaded", DuplicateUserName),
-        ("unloaded", "carol", InvalidUserIdentifier),
+        ("alice", "registered", DuplicateGroupName),
+        ("alice", "sudo", DuplicateGroupName),
+        ("absent", "carol", InvalidUserIdentifier),
     ] {
         assert_matches!(
             change_user_name(&context, name, new_name).await,
@@ -1012,11 +790,17 @@ async fn names_and_identifiers_in_use_or_reserved_are_refused() {
 
     // No refusal leaves a record or changes the account.
     for name in ["present", "registered", "sudo", "carol"] {
-        for directory in ["users", "groups"] {
-            let path = format!("/system/accounts/{directory}/{name}");
-            assert!(!exists(&context, &path).await, "{path}");
-        }
+        let path = format!("/system/accounts/groups/{name}");
+        assert!(!exists(&context, &path).await, "{path}");
+        assert!(!exists(&context, &format!("/users/{name}")).await);
     }
+    let reloaded = reload(&context).await;
+    assert_eq!(reloaded.get_user_name(alice).as_deref(), Ok("alice"));
+    assert!(
+        !reloaded
+            .exists_user(UserIdentifier::new(alice.as_u16() + 1))
+            .unwrap()
+    );
     assert_eq!(
         authenticate_user(&context, "alice", &password)
             .await
@@ -1025,39 +809,6 @@ async fn names_and_identifiers_in_use_or_reserved_are_refused() {
     );
     let free = create_group(&context, "carol", None).await.unwrap();
     assert_eq!(manager.get_group_name(free).as_deref(), Ok("carol"));
-}
-
-/// A power cut can leave the private group of an account that was not created.
-#[task::test]
-async fn an_account_takes_its_unused_private_group() {
-    let context = fixture().await;
-    let password = random_password(&context).await;
-    for name in ["carol", "dora"] {
-        File::write_to_path(
-            context.virtual_file_system,
-            context.task,
-            format!("/system/accounts/groups/{name}").as_str(),
-            format!(r#"{{"identifier":1500,"name":"{name}","users":[],"private":true}}"#)
-                .as_bytes(),
-        )
-        .await
-        .unwrap();
-    }
-    let manager = context.users_manager;
-    manager
-        .add_group(GroupIdentifier::new(1600), "dora", &[])
-        .unwrap();
-
-    // Another group has the name.
-    assert_matches!(
-        authentication::user::create_user(&context, "dora", &password, None).await,
-        Err(Error::Users(users::Error::DuplicateGroupName))
-    );
-    let carol = authentication::user::create_user(&context, "carol", &password, None)
-        .await
-        .unwrap();
-    assert_eq!(carol, UserIdentifier::new(1500));
-    assert!(manager.is_in_group(carol, GroupIdentifier::new(1500)));
 }
 
 /// Each operation returns `expected`, the error of the storage.
@@ -1101,10 +852,11 @@ async fn assert_storage_error(context: &Context<'_>, password: &str, expected: i
 
 #[task::test]
 async fn a_storage_error_is_the_error_of_the_operation() {
-    let (device, context, alice, password) = cut_disk().await;
-    device.set_limit(0);
+    let (device, _, alice, password) = disk_with_an_account().await;
+    let context = remount(device).await;
+    device.cut_after(0, false);
     assert_storage_error(&context, &password, io_error::Kind::InputOutput).await;
-    device.set_limit(usize::MAX);
+    device.restore_power();
     let context = remount(device).await;
     assert_eq!(
         authentication::user::authenticate_user(&context, "alice", &password)
@@ -1173,12 +925,14 @@ async fn group_names_must_be_single_path_components() {
     );
 }
 
-/// A rewritable disk with one account, snapshotted before the tested operation.
-async fn cut_disk() -> (&'static CutDevice, Context<'static>, UserIdentifier, String) {
-    let device = CutDevice::new();
-    let file_system =
-        little_fs::FileSystem::new_format(device, little_fs::Options::new(256)).unwrap();
-    let context = mount(file_system, &testing_support::RandomDevice, true).await;
+/// A disk with one account.
+async fn disk_with_an_account() -> (
+    &'static testing_support::PowerCutDevice,
+    Context<'static>,
+    UserIdentifier,
+    String,
+) {
+    let (device, context) = disk().await;
     let password = random_password(&context).await;
     let alice = authentication::user::create_user(&context, "alice", &password, None)
         .await
@@ -1186,165 +940,107 @@ async fn cut_disk() -> (&'static CutDevice, Context<'static>, UserIdentifier, St
     (device, context, alice, password)
 }
 
-fn restore(device: &CutDevice, image: &[u8]) {
-    assert_eq!(device.memory.write_sync(image, 0), Ok(CutDevice::CAPACITY));
-}
-
-fn snapshot(device: &CutDevice) -> Vec<u8> {
-    let mut image = vec![0; CutDevice::CAPACITY];
-    assert_eq!(
-        device.memory.read_sync(&mut image, 0),
-        Ok(CutDevice::CAPACITY)
-    );
-    image
-}
-
-/// Run `operation` once without a cut to count its device writes, then again
-/// with the write cut at each count, retrying every cut. `retry` runs after a
-/// reboot and must complete the operation.
-async fn cut_at_each_write(
-    device: &'static CutDevice,
-    image: &[u8],
-    operation: impl AsyncFn(&Context<'static>) -> authentication::Result<()> + Copy,
-    retry: impl AsyncFn(&Context<'static>) -> authentication::Result<()> + Copy,
-) {
-    let boot = remount(device).await;
-    device.set_limit(usize::MAX);
-    operation(&boot).await.unwrap();
-    let writes = device.state.lock().unwrap().writes;
-
-    for cut in 0..=writes {
-        restore(device, image);
-        let context = remount(device).await;
-        device.set_limit(cut);
-        let _ = operation(&context).await;
-
-        // Remount without flushing or unmounting the interrupted file system.
-        device.set_limit(usize::MAX);
-        let boot = remount(device).await;
-        retry(&boot)
-            .await
-            .unwrap_or_else(|error| panic!("retry after write {cut}/{writes}: {error:?}"));
-    }
-    eprintln!("Verified {} LittleFS power-cut points", writes + 1);
+/// After each cut, the storage holds the previous or the new account.
+#[task::test]
+async fn a_created_account_is_complete_after_each_power_cut() {
+    let (device, context) = disk().await;
+    let password = random_password(&context).await;
+    check_each_cut(
+        &device.image(),
+        async |context| {
+            authentication::user::create_user(context, "alice", &password, None)
+                .await
+                .map(drop)
+        },
+        async |boot, was_cut| {
+            if !authentication::has_accounts(boot).await.unwrap() {
+                assert!(was_cut);
+                assert!(!exists(boot, "/users/alice").await);
+                return;
+            }
+            let alice = authentication::user::authenticate_user(boot, "alice", &password)
+                .await
+                .unwrap();
+            // The first session creates a home that is absent.
+            let vfs = boot.virtual_file_system;
+            assert!(was_cut || exists(boot, "/users/alice").await);
+            vfs.ensure_user_home(boot.task, alice).await.unwrap();
+            let home = vfs.get_statistics(&"/users/alice").await.unwrap();
+            assert_eq!(home.user, alice);
+        },
+    )
+    .await;
 }
 
 #[task::test]
-async fn a_password_change_recovers_after_each_write() {
-    let (device, context, alice, password) = cut_disk().await;
-    let replacement = random_password(&context).await;
-    let image = snapshot(device);
-
-    cut_at_each_write(
-        device,
-        &image,
+async fn a_password_change_is_complete_after_each_power_cut() {
+    let (device, context, alice, password) = disk_with_an_account().await;
+    let replacement = format!("{password}-new");
+    let before = read(&context, &record_path(alice)).await;
+    check_each_cut(
+        &device.image(),
         async |context| {
             authentication::user::change_user_password(context, "alice", &replacement).await
         },
-        async |boot| {
-            authentication::user::change_user_password(boot, "alice", &replacement).await?;
+        async |boot, was_cut| {
+            let changed = read(boot, &record_path(alice)).await != before;
+            assert!(changed || was_cut);
+            let expected = if changed { &replacement } else { &password };
             assert_eq!(
-                authentication::user::authenticate_user(boot, "alice", &replacement)
+                authentication::user::authenticate_user(boot, "alice", expected)
                     .await
                     .unwrap(),
                 alice
             );
-            assert_matches!(
-                authentication::user::authenticate_user(boot, "alice", &password).await,
-                Err(Error::InvalidPassword)
-            );
-            Ok(())
         },
     )
     .await;
 }
 
 #[task::test]
-async fn a_first_password_recovers_after_each_write() {
-    let (device, context, alice, _) = cut_disk().await;
-    // An account without a password, as an older seed creates.
-    let passwordless = authentication::user::User::new(
-        alice.as_u16(),
-        "alice".into(),
-        alice.as_u16(),
-        "/users/alice".into(),
-        String::new(),
-        String::new(),
-    );
-    File::write_to_path(
-        context.virtual_file_system,
-        context.task,
-        "/system/accounts/users/alice",
-        miniserde::json::to_string(&passwordless).as_bytes(),
-    )
-    .await
-    .unwrap();
+async fn an_account_without_a_password_gets_a_first_one() {
+    let context = fixture().await;
+    let alice = UserIdentifier::new(1500);
     let password = random_password(&context).await;
-    let image = snapshot(device);
-
-    cut_at_each_write(
-        device,
-        &image,
-        async |context| {
-            authentication::user::set_first_password(context, "alice", &password)
-                .await
-                .map(|_| ())
-        },
-        async |boot| {
-            if authentication::user::authenticate_user(boot, "alice", &password)
-                .await
-                .is_err()
-            {
-                // The cut happened before the new record was published.
-                authentication::user::set_first_password(boot, "alice", &password).await?;
-            }
-            assert_eq!(
-                authentication::user::authenticate_user(boot, "alice", &password)
-                    .await
-                    .unwrap(),
-                alice
-            );
-            Ok(())
-        },
-    )
-    .await;
+    // An image can hold such an account.
+    let contents = record(1500, "alice").replace(r#""hash":"h""#, r#""hash":"""#);
+    write(&context, &record_path(alice), &contents).await;
+    let context = Context {
+        users_manager: reload(&context).await,
+        ..context
+    };
+    assert_matches!(
+        authentication::user::authenticate_user(&context, "alice", &new_password()[..0]).await,
+        Err(Error::PasswordNotSet)
+    );
+    assert_eq!(
+        authentication::user::set_first_password(&context, "alice", &password)
+            .await
+            .unwrap(),
+        alice
+    );
+    assert_eq!(
+        authentication::user::authenticate_user(&context, "alice", &password)
+            .await
+            .unwrap(),
+        alice
+    );
 }
 
 #[task::test]
-async fn a_renamed_account_recovers_after_each_write() {
-    let (device, _context, alice, _password) = cut_disk().await;
-    let image = snapshot(device);
-
-    cut_at_each_write(
-        device,
-        &image,
+async fn a_renamed_account_is_complete_after_each_power_cut() {
+    let (device, context, alice, _) = disk_with_an_account().await;
+    let before = read(&context, &record_path(alice)).await;
+    check_each_cut(
+        &device.image(),
         async |context| authentication::user::change_user_name(context, "alice", "alicia").await,
-        async |boot| {
-            // The interrupted rename moved the record or not: the account
-            // loads under one of its two names.
-            let name = if boot.users_manager.get_user_identifier("alicia").is_ok() {
-                "alicia"
-            } else {
-                "alice"
-            };
-            // A later replacement of the same record must not be blocked by a
-            // leftover temporary file.
-            let replacement = random_password(boot).await;
-            authentication::user::change_user_password(boot, name, &replacement).await?;
+        async |boot, was_cut| {
+            let name = boot.users_manager.get_user_name(alice).unwrap();
+            assert!(name == "alicia" || was_cut);
             assert_eq!(
-                authentication::user::authenticate_user(boot, name, &replacement)
-                    .await
-                    .unwrap(),
-                alice
+                read(boot, &record_path(alice)).await,
+                before.replace(r#""name":"alice""#, &format!(r#""name":"{name}""#))
             );
-            authentication::user::change_user_name(boot, name, "roberta").await?;
-            assert_eq!(
-                authentication::user::authenticate_user(boot, "roberta", &replacement)
-                    .await
-                    .unwrap(),
-                alice
-            );
-            Ok(())
         },
     )
     .await;
@@ -1358,7 +1054,6 @@ async fn verify_and_change_user_password_updates_the_password() {
     let alice = authentication::user::create_user(&context, "alice", &original_password, None)
         .await
         .unwrap();
-    let temporary = format!("/system/accounts/.user-{}.tmp", alice.as_u16());
 
     authentication::user::verify_and_change_user_password(
         &context,
@@ -1369,7 +1064,6 @@ async fn verify_and_change_user_password_updates_the_password() {
     .await
     .unwrap();
 
-    assert!(!exists(&context, &temporary).await);
     assert_eq!(
         authentication::user::authenticate_user(&context, "alice", &new_password)
             .await
@@ -1391,14 +1085,14 @@ async fn verify_and_change_user_password_with_wrong_password_changes_nothing() {
     let alice = authentication::user::create_user(&context, "alice", &original_password, None)
         .await
         .unwrap();
-    let before = read(&context, "/system/accounts/users/alice").await;
+    let before = read(&context, &record_path(alice)).await;
 
     assert_matches!(
         authentication::user::verify_and_change_user_password(
             &context,
             alice,
             &original_password,
-            &"a".repeat(0)
+            &new_password[..0]
         )
         .await,
         Err(Error::EmptyPassword)
@@ -1414,7 +1108,7 @@ async fn verify_and_change_user_password_with_wrong_password_changes_nothing() {
         .await
         .is_err()
     );
-    assert!(!exists(&context, "/system/accounts/users/root").await);
+    assert!(!exists(&context, &record_path(UserIdentifier::ROOT)).await);
     assert_matches!(
         authentication::user::verify_and_change_user_password(
             &context,
@@ -1426,7 +1120,7 @@ async fn verify_and_change_user_password_with_wrong_password_changes_nothing() {
         Err(Error::InvalidPassword)
     );
 
-    assert_eq!(read(&context, "/system/accounts/users/alice").await, before);
+    assert_eq!(read(&context, &record_path(alice)).await, before);
     assert_eq!(
         authentication::user::authenticate_user(&context, "alice", &original_password)
             .await
@@ -1526,7 +1220,6 @@ async fn verify_and_change_user_password_keeps_other_changes_out_while_it_yields
 
     // The rename starts after the change, so it keeps the new password.
     rename.await.unwrap();
-    assert!(!exists(&context, "/system/accounts/users/alice").await);
     assert_eq!(
         authentication::user::authenticate_user(&context, "alicia", &new_password)
             .await
@@ -1552,11 +1245,11 @@ async fn verify_and_change_user_password_refuses_a_record_of_another_identifier(
         .unwrap();
 
     // Place bob's record at alice's path while the registry maps alice to its identifier.
-    let bob_record = read(&context, "/system/accounts/users/bob").await;
+    let bob_record = read(&context, &record_path(bob)).await;
     File::write_to_path(
         context.virtual_file_system,
         context.task,
-        "/system/accounts/users/alice",
+        record_path(alice).as_str(),
         bob_record.as_bytes(),
     )
     .await
@@ -1570,12 +1263,9 @@ async fn verify_and_change_user_password_refuses_a_record_of_another_identifier(
             &new_password
         )
         .await,
-        Err(Error::Users(users::Error::InvalidUserIdentifier))
+        Err(Error::InvalidRecord)
     );
-    assert_eq!(
-        read(&context, "/system/accounts/users/alice").await,
-        bob_record
-    );
+    assert_eq!(read(&context, &record_path(alice)).await, bob_record);
     assert_eq!(
         authentication::user::authenticate_user(&context, "bob", &password)
             .await

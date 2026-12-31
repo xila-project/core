@@ -2,10 +2,7 @@ use super::*;
 use alloc::{borrow::ToOwned, vec::Vec};
 use file_system::{DirectBlockDevice, FileSystemOperations, Permissions};
 use io_error::Kind;
-use users::{
-    GroupIdentifier, UserIdentifier,
-    names::{SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME},
-};
+use users::{GroupIdentifier, UserIdentifier, names::SUDO_GROUP_IDENTIFIER};
 use virtual_file_system::{FormatTarget, VirtualFileSystem};
 
 const DEVICE_PATH: &str = "/devices/storage/sd_card";
@@ -164,7 +161,7 @@ async fn format_requires_root() {
         .add_user(user, "alice", group, "/users/alice")
         .unwrap();
     users_manager
-        .add_group(SUDO_GROUP_IDENTIFIER, SUDO_GROUP_NAME, &[user])
+        .add_to_group(user, SUDO_GROUP_IDENTIFIER)
         .unwrap();
 
     virtual_file_system

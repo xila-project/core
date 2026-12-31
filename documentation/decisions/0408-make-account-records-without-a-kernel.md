@@ -1,6 +1,6 @@
 # 0408. Make account records without a running kernel
 
-- Status: Accepted
+- Status: Accepted. [0456](0456-save-persistent-data-completely-or-not-at-all.md) supersedes the private group record.
 - Source: [Core #1079](https://github.com/xila-project/core/issues/1079)
 - Date: 2026-12-24
 - Crates: `xila-authentication`

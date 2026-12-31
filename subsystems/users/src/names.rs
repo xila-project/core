@@ -15,13 +15,12 @@ pub const SUDO_GROUP_IDENTIFIER: crate::GroupIdentifier = crate::GroupIdentifier
 
 /// Whether `name` may be given to a new or renamed account.
 ///
-/// A user name becomes the final component of its account record path and of
-/// its default home (`/users/<name>`), so the accepted set is deliberately
+/// A user name becomes the final component of its default home
+/// (`/users/<name>`), so the accepted set is deliberately
 /// small: an ASCII letter followed by at most 31 ASCII letters, digits, `_` or
 /// `-`. This rejects empty and overlong names, `/`, `.` and `..`, NUL and
-/// control characters, whitespace and non-ASCII text. The leading letter also
-/// keeps a name from colliding with the numeric `/users/<identifier>` homes of
-/// accounts created before homes were named after users.
+/// control characters, whitespace and non-ASCII text. The leading letter keeps
+/// a name different from an identifier.
 ///
 /// Names are case-sensitive. Existing accounts are not revalidated when they
 /// are loaded, so older names keep working.
