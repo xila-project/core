@@ -20,7 +20,7 @@ test = false
 
 [build-dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
-syn = { version = "2", default-features = false, features = ["fold"] }
+syn = { version = "3", default-features = false, features = ["fold"] }
 
 # The package has no code that uses them: the dependencies only name features.
 [lints.cargo]
