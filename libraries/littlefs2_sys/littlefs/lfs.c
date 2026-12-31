@@ -25,6 +25,9 @@ enum {
     LFS_CMP_GT = 2,
 };
 
+// Xila: a log is long when more than this number of bytes was added after its
+// last compaction (XILA.md)
+#define LFS_LOG_GROWTH 1024
 
 #ifdef XILA_STEPPED_BLOCK_SCAN
 // Xila: states of lfs_fs_scan_step
@@ -1200,6 +1203,11 @@ popped:
 }
 #endif
 
+// Xila: is the log that lfs_dir_fetchmatch just read long?
+static bool lfs_dir_islong(const lfs_t *lfs, const lfs_mdir_t *dir) {
+    return dir->off - lfs->first_commit > LFS_LOG_GROWTH;
+}
+
 static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
         lfs_mdir_t *dir, const lfs_block_t pair[2],
         lfs_tag_t fmask, lfs_tag_t ftag, uint16_t *id,
@@ -1313,6 +1321,11 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
                 // as a collection function because it is sufficiently
                 // random and convenient
                 lfs->seed = lfs_crc(lfs->seed, &crc, sizeof(crc));
+
+                // Xila: a compaction writes its log as one commit
+                if (dir->off == 0) {
+                    lfs->first_commit = off + lfs_tag_dsize(tag);
+                }
 
                 // update with what's found so far
                 besttag = tempbesttag;
@@ -4741,6 +4754,7 @@ static int lfs_init(lfs_t *lfs, const struct lfs_config *cfg) {
     lfs->gdelta = (lfs_gstate_t){0};
     lfs->desynced = false;
     lfs->commit_failed = false;
+    lfs->long_logs = false;
 #ifdef LFS_MIGRATE
     lfs->lfs1 = NULL;
 #endif
@@ -4897,6 +4911,9 @@ static int lfs_mount_(lfs_t *lfs, const struct lfs_config *cfg) {
             err = tag;
             goto cleanup;
         }
+
+        // Xila: for lfs_fs_compact_logs
+        lfs->long_logs |= lfs_dir_islong(lfs, &dir);
 
         // has superblock?
         if (tag && !lfs_tag_isdelete(tag)) {
@@ -5900,6 +5917,48 @@ static int lfs_fs_scan_step_(lfs_t *lfs, lfs_size_t blocks, lfs_size_t work) {
 
 // explicit garbage collection
 #ifndef LFS_READONLY
+// Xila: the loop of lfs_fs_gc, also for lfs_fs_compact_logs (XILA.md)
+static int lfs_fs_compact_pairs(lfs_t *lfs, bool growth) {
+    // iterate over all mdirs
+    //
+    // Xila: a commit can also move the next directory of the list. LittleFS
+    // updates the directories in mlist, so put this position there.
+    struct lfs_mlist dir = {.next = lfs->mlist, .m = {.tail = {0, 1}}};
+    lfs->mlist = &dir;
+    int err = 0;
+    while (!err && !lfs_pair_isnull(dir.m.tail)) {
+        err = lfs_dir_fetch(lfs, &dir.m, dir.m.tail);
+
+        // not erased? exceeds our compaction threshold?
+        if (!err && (growth
+                ? lfs_dir_islong(lfs, &dir.m)
+                : !dir.m.erased || ((lfs->cfg->compact_thresh == 0)
+                    ? dir.m.off > lfs->cfg->block_size - lfs->cfg->block_size/8
+                    : dir.m.off > lfs->cfg->compact_thresh))) {
+            // the easiest way to trigger a compaction is to mark
+            // the mdir as unerased and add an empty commit
+            dir.m.erased = false;
+            err = lfs_dir_commit(lfs, &dir.m, NULL, 0);
+        }
+    }
+    lfs->mlist = dir.next;
+    return err;
+}
+
+static int lfs_fs_compact_logs_(lfs_t *lfs) {
+    if (!lfs->long_logs) {
+        return 0;
+    }
+    lfs->long_logs = false;
+
+    int err = lfs_fs_forceconsistency(lfs);
+    if (err) {
+        return err;
+    }
+
+    return lfs_fs_compact_pairs(lfs, true);
+}
+
 static int lfs_fs_gc_(lfs_t *lfs) {
     // force consistency, even if we're not necessarily going to write,
     // because this function is supposed to take care of janitorial work
@@ -5914,26 +5973,7 @@ static int lfs_fs_gc_(lfs_t *lfs) {
     // available
     if (lfs->cfg->compact_thresh
             < lfs->cfg->block_size - lfs->cfg->prog_size) {
-        // iterate over all mdirs
-        //
-        // Xila: a commit can also move the next directory of the list. LittleFS
-        // updates the directories in mlist, so put this position there.
-        struct lfs_mlist dir = {.next = lfs->mlist, .m = {.tail = {0, 1}}};
-        lfs->mlist = &dir;
-        while (!err && !lfs_pair_isnull(dir.m.tail)) {
-            err = lfs_dir_fetch(lfs, &dir.m, dir.m.tail);
-
-            // not erased? exceeds our compaction threshold?
-            if (!err && (!dir.m.erased || ((lfs->cfg->compact_thresh == 0)
-                    ? dir.m.off > lfs->cfg->block_size - lfs->cfg->block_size/8
-                    : dir.m.off > lfs->cfg->compact_thresh))) {
-                // the easiest way to trigger a compaction is to mark
-                // the mdir as unerased and add an empty commit
-                dir.m.erased = false;
-                err = lfs_dir_commit(lfs, &dir.m, NULL, 0);
-            }
-        }
-        lfs->mlist = dir.next;
+        err = lfs_fs_compact_pairs(lfs, false);
         if (err) {
             return err;
         }
@@ -7048,6 +7088,19 @@ int lfs_mkdir(lfs_t *lfs, const char *path) {
     err = lfs_mkdir_(lfs, path, NULL, 0, &committing);
 
     LFS_TRACE("lfs_mkdir -> %d", err);
+    LFS_UNLOCK(lfs->cfg);
+    return err;
+}
+
+// Xila: see XILA.md
+int lfs_fs_compact_logs(lfs_t *lfs) {
+    int err = LFS_LOCK(lfs->cfg);
+    if (err) {
+        return err;
+    }
+
+    err = lfs_fs_compact_logs_(lfs);
+
     LFS_UNLOCK(lfs->cfg);
     return err;
 }

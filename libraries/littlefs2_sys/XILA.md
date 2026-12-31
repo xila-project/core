@@ -74,8 +74,8 @@ move a directory, its parent, and the directory before it in the list:
 - A damaged block can still move a second directory. `lfs_fs_parent` then continues
   after the moved directory with its new copy. This covers one damaged block in a
   commit.
-- `lfs_fs_gc` keeps its position in `mlist`, as `lfs_mkdir` does. LittleFS updates the
-  directories in `mlist` after each commit.
+- `lfs_fs_compact_pairs` keeps its position in `mlist`, as `lfs_mkdir` does. LittleFS
+  updates the directories in `mlist` after each commit.
 
 A rename to another directory also removes a pair that the
 rename makes empty (xila-project/core#1576). When the target directory moves to
@@ -220,6 +220,23 @@ contains a tag. The function searches from the end of a log to its start, but
 `lfs_bd_read` loads the bytes after a position. Each step to an earlier tag was
 thus a separate read of 16 bytes from the device. The cache has the same size as
 before. The search now reads more bytes, but in much fewer operations.
+
+`lfs_fs_compact_logs` compacts each directory whose log grew by more than
+1,024 bytes since its last compaction (decision record 0477). LittleFS compacts a
+log only when its block is full, and each path search reads the complete log. The
+driver calls the function one time, directly after the mount.
+
+- A compaction writes the log as one commit. `lfs_dir_fetchmatch` stores the length
+  of the first commit of a log in the field `first_commit`, so the growth is the rest
+  of the log. A directory with many entries thus causes no compaction at each mount.
+- `lfs_mount` reads each log already. It sets the field `long_logs` when it finds a
+  long one. Without this field set, the function reads and writes nothing.
+- `lfs_fs_compact_pairs` is the loop of `lfs_fs_gc`, for both functions: an empty
+  commit to a directory that is marked as not erased. `lfs_fs_gc` compares the
+  complete length of a log with its threshold, reads all logs again at each call and
+  scans for free blocks.
+- A log in a block of 1,024 bytes or less cannot grow that much, so nothing changes
+  there.
 
 The field `commit_failed` of `lfs_t` records that a commit stopped
 (`lfs_dir_orphaningcommit`). The commit can then be on the volume or not, and the

@@ -471,6 +471,10 @@ typedef struct lfs {
     // steps, so this state can differ from the volume. Only a new mount clears
     // it.
     bool commit_failed;
+    // Xila: the mount found a long log, for lfs_fs_compact_logs
+    bool long_logs;
+    // Xila: the length of the first commit in the last log that was read
+    lfs_off_t first_commit;
 
 #ifdef XILA_STEPPED_BLOCK_SCAN
     // Xila: the position of lfs_fs_scan_step
@@ -826,6 +830,16 @@ int lfs_fs_mkconsistent(lfs_t *lfs);
 // Returns a negative error code on failure. Accomplishing nothing is not
 // an error.
 int lfs_fs_gc(lfs_t *lfs);
+#endif
+
+#ifndef LFS_READONLY
+// Xila: compact each directory whose log grew much since its last compaction
+//
+// Reads the volume only if lfs_mount found such a log. Works one time for each
+// mount.
+//
+// Returns a negative error code on failure.
+int lfs_fs_compact_logs(lfs_t *lfs);
 #endif
 
 #ifdef XILA_STEPPED_BLOCK_SCAN

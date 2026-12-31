@@ -356,6 +356,10 @@ impl FileSystem {
     /// Writes directory attributes to the root if its attributes are missing.
     /// Completes a rename that a power cut interrupted. If the device refuses
     /// this, for example because it is full or read-only, the mount continues.
+    /// Compacts each directory log that grew by more than 1,024 bytes since its
+    /// last compaction. The mount can thus write, also when the caller only reads.
+    /// If the device refuses this, the log stays long and the mount continues.
+    /// Use one mount for each device at a time.
     /// The device block size must be at least 128 bytes.
     ///
     /// # Errors
@@ -394,9 +398,14 @@ impl FileSystem {
         // If this fails, the first operation mounts the volume again.
         let _ = mounted.complete_rename();
 
-        Ok(Self {
+        let file_system = Self {
             file_system: MountCell::new(mounted),
-        })
+        };
+        // An error does not stop the mount: the volume keeps the long logs.
+        let _ = file_system
+            .operation(|native| convert_result(unsafe { littlefs::lfs_fs_compact_logs(native) }));
+
+        Ok(file_system)
     }
 
     #[inline(never)]
@@ -1198,6 +1207,13 @@ mod tests;
     reason = "host-only unit test counts device reads"
 )]
 mod volume_statistics_tests;
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_types,
+    reason = "host-only unit test counts device operations"
+)]
+mod long_log_tests;
 
 #[cfg(test)]
 mod pending_move_tests;
