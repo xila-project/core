@@ -26,6 +26,8 @@ pub mod file_system_tests;
 pub mod logger;
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 mod memory_manager;
+#[cfg(any(target_family = "unix", target_family = "windows"))]
+mod power_cut;
 
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 pub use counting_allocator::{AllocationCounts, CountingAllocator};
@@ -33,6 +35,8 @@ pub use counting_allocator::{AllocationCounts, CountingAllocator};
 pub use devices::{ConsoleDevice, RandomDevice, TimeDevice};
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 pub use memory_manager::{MemoryManager, ThreadAllocations};
+#[cfg(any(target_family = "unix", target_family = "windows"))]
+pub use power_cut::{PowerCutDevice, check_each_power_cut};
 
 #[cfg(any(target_family = "unix", target_family = "windows"))]
 mod graphics_tests {

@@ -2092,7 +2092,7 @@ mod save {
         let contents = fs
             .operation(|native| {
                 let mut file = File::lookup(native, path, AccessFlags::Read.into())?;
-                let mut contents = vec![0u8; crate::MAXIMUM_SAVE_SIZE + 1];
+                let mut contents = vec![0u8; file_system::MAXIMUM_SAVE_SIZE + 1];
                 let count = file.read(native, &mut contents, 0)?;
                 contents.truncate(count);
                 file.close(native)?;
@@ -2171,7 +2171,7 @@ mod save {
         assert_eq!(read_back(&fs, path), Some((second, NEW_USER)));
 
         // Larger contents go to new blocks first. One commit follows.
-        let third = pattern(crate::MAXIMUM_SAVE_SIZE, 3);
+        let third = pattern(file_system::MAXIMUM_SAVE_SIZE, 3);
         fs.save_file(path, &attributes(PREVIOUS_USER), &third, false)
             .unwrap();
         assert_eq!(read_back(&fs, path), Some((third, PREVIOUS_USER)));
@@ -2235,7 +2235,7 @@ mod save {
             ),
             Err(io_error::Kind::InvalidArgument)
         );
-        let too_large = pattern(crate::MAXIMUM_SAVE_SIZE + 1, 2);
+        let too_large = pattern(file_system::MAXIMUM_SAVE_SIZE + 1, 2);
         assert_eq!(
             fs.save_file(path, &attributes(NEW_USER), &too_large, false),
             Err(io_error::Kind::FileTooLarge)
@@ -2607,7 +2607,7 @@ mod save {
         let previous = pattern(40, 1);
         let (_, fs) = prepare(Some(&previous), path);
 
-        let filler = pattern(crate::MAXIMUM_SAVE_SIZE, 7);
+        let filler = pattern(file_system::MAXIMUM_SAVE_SIZE, 7);
         let mut count = 0;
         let error = loop {
             let name = format!("/filler{count}");
@@ -2644,6 +2644,7 @@ mod save_with_moves {
     use super::*;
     use alloc::format;
     use alloc::vec::Vec;
+    use file_system::FileSystemOperations;
 
     const PREVIOUS_USER: u16 = 42;
     const NEW_USER: u16 = 77;

@@ -37,6 +37,10 @@ mod counting_device;
 mod device_opener;
 
 #[cfg(target_os = "linux")]
+#[path = "support/file_save.rs"]
+mod file_save;
+
+#[cfg(target_os = "linux")]
 #[path = "support/metadata_authorization.rs"]
 mod metadata_authorization;
 

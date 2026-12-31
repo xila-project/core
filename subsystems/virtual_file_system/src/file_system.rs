@@ -7,6 +7,7 @@ mod handles;
 mod links;
 mod mounts;
 mod namespace;
+mod save;
 mod utilities;
 #[cfg(feature = "volume_statistics")]
 mod volume_statistics;
@@ -14,6 +15,7 @@ mod volume_statistics;
 #[cfg(feature = "storage-format")]
 pub use format::{FormatFunction, FormatOutcome, FormatTarget};
 pub use namespace::RemovalMode;
+pub use save::SaveMode;
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;

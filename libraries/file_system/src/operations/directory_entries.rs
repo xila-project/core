@@ -48,6 +48,18 @@ pub trait DirectoryEntryOperations: FileSystemOperations {
         attributes: &Attributes,
     ) -> Result<()>;
 
+    /// See [`FileSystemOperations::save_file`].
+    fn save_file_entry(
+        &self,
+        _parent: &Context,
+        _name: &str,
+        _attributes: &Attributes,
+        _contents: &[u8],
+        _exclusive: bool,
+    ) -> Result<()> {
+        Err(io_error::Kind::Unsupported)
+    }
+
     fn remove_entry(&self, parent: &Context, name: &str) -> Result<()>;
 
     /// Move an entry. Reject a move into the source directory or one of its descendants.

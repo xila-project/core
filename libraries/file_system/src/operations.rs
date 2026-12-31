@@ -15,7 +15,7 @@ pub use character_device::traits::{CharacterDevice, DirectCharacterDevice, PACKA
 pub use directory::DirectoryOperations;
 pub use directory_entries::{DirectoryEntryOperations, OpenDirectory};
 pub use file::FileOperations;
-pub use file_system::FileSystemOperations;
+pub use file_system::{FileSystemOperations, MAXIMUM_SAVE_SIZE};
 pub use mount::traits::MountOperations;
 
 mod synchronous;

@@ -22,7 +22,7 @@ pub use cooperative::YieldSuppression;
 pub use directory::Directory;
 pub use file::{File, FileControlIterator};
 pub use file_system::{
-    AccessTimePolicy, DirectoryCapability, MountOptions, RemovalMode, VirtualFileSystem,
+    AccessTimePolicy, DirectoryCapability, MountOptions, RemovalMode, SaveMode, VirtualFileSystem,
     initialize, initialize_with_options,
 };
 #[cfg(feature = "storage-format")]

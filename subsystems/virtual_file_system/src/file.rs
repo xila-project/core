@@ -1,5 +1,5 @@
 use super::VirtualFileSystem;
-use crate::{ItemStatic, SynchronousFile};
+use crate::{ItemStatic, SaveMode, SynchronousFile};
 use ::file_system::{
     AccessFlags, ControlCommand, ControlCommandIdentifier, CreateFlags, Permissions,
 };
@@ -350,6 +350,60 @@ impl<'a> File<'a> {
         .await;
         let close = file.close(virtual_file_system).await;
         result.and(close)
+    }
+
+    /// Create or replace the file at `path` with `contents` in one step: a power
+    /// cut leaves the previous file or the complete new one. Use it for each
+    /// record of at most 4,096 bytes ([`file_system::MAXIMUM_SAVE_SIZE`]).
+    ///
+    /// This is a promise of the file system that has the file. LittleFS gives
+    /// it. A file system without such an operation, for example the file system
+    /// in memory, returns `Unsupported` and changes nothing.
+    ///
+    /// The rights are those of an open that creates and truncates:
+    ///
+    /// - A new file needs the write and search rights on its directory. It gets
+    ///   the user and the primary group of the task.
+    /// - A replacement needs the write right on the file. It keeps the user, the
+    ///   group and the creation time. Only the owner or root can change the
+    ///   permissions. Use [`SaveMode::CreateNew`] when the file must belong to
+    ///   the caller.
+    /// - Only root can store the set-user and set-group bits. A save by another
+    ///   user clears them.
+    /// - A final symbolic link is not followed.
+    ///
+    /// A file that is open for reading keeps the previous contents until it
+    /// closes. The call holds the namespace lock and does not yield while it
+    /// writes.
+    ///
+    /// # Errors
+    ///
+    /// After [`Kind::InvalidState`], the volume holds the previous or the new
+    /// file: read the file again before you rely on one of them. After each
+    /// other error, it holds the previous file.
+    ///
+    /// - [`Kind::Unsupported`]: the file system cannot save in one step.
+    /// - [`Kind::AlreadyExists`]: the mode is [`SaveMode::CreateNew`] and the
+    ///   path has an entry.
+    /// - [`Kind::SymlinkLoop`], [`Kind::IsADirectory`], [`Kind::InvalidArgument`]:
+    ///   the entry is a symbolic link, a directory or a device.
+    /// - [`Kind::ResourceBusy`]: the file is open for writing, or the storage
+    ///   shuts down. A caller that tries again needs a limit.
+    /// - [`Kind::DeviceUnavailable`]: the file is new and the clock has no UTC.
+    ///   An open that creates a file gives the same error. A replacement keeps
+    ///   its times instead.
+    /// - [`Kind::FileTooLarge`]: `contents` is too long.
+    /// - [`Kind::PermissionDenied`]: a right is missing, or `permissions`
+    ///   differs from the stored ones and the user is not the owner.
+    pub fn save(
+        virtual_file_system: &VirtualFileSystem,
+        task: TaskIdentifier,
+        path: &impl AsRef<Path>,
+        contents: &[u8],
+        permissions: Permissions,
+        mode: SaveMode,
+    ) -> impl Future<Output = Result<()>> {
+        virtual_file_system.save_file(task, path.as_ref(), contents, permissions, mode)
     }
 
     #[inline(never)]

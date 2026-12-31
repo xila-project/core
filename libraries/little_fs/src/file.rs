@@ -4,7 +4,8 @@ use crate::constants;
 use alloc::{boxed::Box, ffi::CString};
 use core::ffi::c_void;
 use file_system::{
-    AttributeFlags, Attributes, Flags, Inode, Kind as EntryKind, Path, Position, Size,
+    AttributeFlags, Attributes, Flags, Inode, Kind as EntryKind, MAXIMUM_SAVE_SIZE, Path, Position,
+    Size,
 };
 use io_error::{Kind, Result};
 
@@ -31,9 +32,6 @@ fn convert_position(position: &Position) -> Result<(i32, i32)> {
 fn convert_length(length: usize) -> u32 {
     length.min(i32::MAX as usize) as u32
 }
-
-/// The largest contents of one save, which holds the mount: two blocks of 4 KiB.
-pub const MAXIMUM_SAVE_SIZE: usize = 4096;
 
 /// The result of an operation that changes an entry in one commit.
 pub(crate) enum Saved {

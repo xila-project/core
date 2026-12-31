@@ -54,6 +54,22 @@ impl<'a> Entry<'a> {
         }
     }
 
+    pub(super) fn save_file(
+        &self,
+        attributes: &Attributes,
+        contents: &[u8],
+        exclusive: bool,
+    ) -> Result<()> {
+        match self.in_parent()? {
+            Some((entries, parent, name)) => {
+                entries.save_file_entry(parent, name, attributes, contents, exclusive)
+            }
+            None => self
+                .file_system
+                .save_file(self.path, attributes, contents, exclusive),
+        }
+    }
+
     pub(super) fn create_directory(&self, attributes: &Attributes) -> Result<()> {
         match self.in_parent()? {
             Some((entries, parent, name)) => {
