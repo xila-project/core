@@ -29,7 +29,8 @@ use crate::{
     stop_changes,
 };
 
-/// Version written to every account record.
+/// Version written to every account record. If an older or a newer firmware then cannot
+/// read the record, also increase `xila_version::STORAGE_FORMAT`.
 pub const USER_RECORD_VERSION: u8 = 2;
 
 /// Reserved account hash for an identity that cannot log in.

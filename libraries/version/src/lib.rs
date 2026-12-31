@@ -63,15 +63,23 @@ pub const RUNNING: Version = Version::new(
 );
 
 /// The number of the storage formats that this build of Core reads and writes: the
-/// LittleFS volume with the attributes of Xila, and the code store.
+/// LittleFS volume with the attributes of Xila, the code store, and the records in
+/// the volume that the system needs, such as the accounts.
 ///
-/// A program that updates the firmware and keeps the storage compares this number
-/// of the two firmwares, because the partition table does not show the formats.
+/// A program that updates the firmware compares this number of the two firmwares,
+/// because the partition table does not show the formats. It must not keep the
+/// storage when the numbers differ.
 ///
-/// Increase it by one when an older or a newer firmware cannot read the volume or
-/// the code store. A field that an older firmware can ignore does not change it.
-/// It never decreases, and it does not depend on [`RUNNING`].
-pub const STORAGE_FORMAT: u16 = 1;
+/// Increase it by one when an update cannot keep one of these formats, because an
+/// older or a newer firmware cannot read it. A field that an older firmware can
+/// ignore does not change it. It never decreases, and it does not depend on
+/// [`RUNNING`].
+///
+/// | Number | Change |
+/// |---|---|
+/// | 1 | The versions of decision record 0438 |
+/// | 2 | One record for each account (decision record 0456) |
+pub const STORAGE_FORMAT: u16 = 2;
 
 /// Parse a decimal version component at compile time.
 const fn parse(text: &str) -> u16 {
